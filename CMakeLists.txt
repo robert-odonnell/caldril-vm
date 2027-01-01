@@ -331,6 +331,18 @@ foreach(tool IN ITEMS caldril-run caldril-trace caldril-debug)
   rill_vm_enable_warnings(${tool})
 endforeach()
 
+# The CMake package of the host SDK carries the Host ABI version.
+function(rill_vm_write_sdk_version)
+  file(STRINGS include/caldril/caldril_host.h rill_abi_major REGEX "^#define RILL_ABI_VERSION_MAJOR ")
+  file(STRINGS include/caldril/caldril_host.h rill_abi_minor REGEX "^#define RILL_ABI_VERSION_MINOR ")
+  string(REGEX REPLACE "^.* ([0-9]+)u$" "\\1" rill_abi_major "${rill_abi_major}")
+  string(REGEX REPLACE "^.* ([0-9]+)u$" "\\1" rill_abi_minor "${rill_abi_minor}")
+  include(CMakePackageConfigHelpers)
+  # The package config selects the correct binary architecture for the consumer.
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/CaldrilHostConfigVersion.cmake"
+    VERSION "${rill_abi_major}.${rill_abi_minor}" COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+endfunction()
+
 # The browser runtime (HOST-WASM-STEP): a host that drives the machine rather
 # than being handed a thread, linked as an ES module a page imports. It sees
 # the runtime only through the Host ABI and the standard services, so it links
@@ -360,14 +372,7 @@ if(EMSCRIPTEN)
     install(FILES src/tools/browser/include/caldril/caldril_browser_host.h
       DESTINATION include/caldril COMPONENT CaldrilBrowserSDK)
 
-    file(STRINGS include/caldril/caldril_host.h rill_abi_major REGEX "^#define RILL_ABI_VERSION_MAJOR ")
-    file(STRINGS include/caldril/caldril_host.h rill_abi_minor REGEX "^#define RILL_ABI_VERSION_MINOR ")
-    string(REGEX REPLACE "^.* ([0-9]+)u$" "\\1" rill_abi_major "${rill_abi_major}")
-    string(REGEX REPLACE "^.* ([0-9]+)u$" "\\1" rill_abi_minor "${rill_abi_minor}")
-    include(CMakePackageConfigHelpers)
-    # The package config selects the correct binary architecture for the consumer.
-    write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/CaldrilHostConfigVersion.cmake"
-      VERSION "${rill_abi_major}.${rill_abi_minor}" COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+    rill_vm_write_sdk_version()
     install(FILES sdk/CaldrilHostConfig.cmake cmake/CaldrilBrowserModule.cmake
       "${CMAKE_CURRENT_BINARY_DIR}/CaldrilHostConfigVersion.cmake"
       DESTINATION lib/cmake/CaldrilHost COMPONENT CaldrilBrowserSDK)
@@ -722,3 +727,14 @@ endif()
 # RUNTIME artifact, a .so a LIBRARY one, and the tools' RPATH is $ORIGIN.
 install(TARGETS caldril-disassemble caldril-run caldril-trace caldril-debug caldril_host
   RUNTIME DESTINATION bin LIBRARY DESTINATION bin)
+
+# The host SDK for Visual C++: package.build installs this component into bin/sdk on Windows.
+if(MSVC AND PROJECT_IS_TOP_LEVEL)
+  rill_vm_write_sdk_version()
+  install(TARGETS caldril_host rill_stdhost
+    RUNTIME DESTINATION bin COMPONENT CaldrilHostSDK
+    ARCHIVE DESTINATION lib COMPONENT CaldrilHostSDK)
+  install(DIRECTORY include/caldril DESTINATION include COMPONENT CaldrilHostSDK FILES_MATCHING PATTERN "*.h")
+  install(FILES sdk/CaldrilHostConfig.cmake "${CMAKE_CURRENT_BINARY_DIR}/CaldrilHostConfigVersion.cmake"
+    DESTINATION lib/cmake/CaldrilHost COMPONENT CaldrilHostSDK)
+endif()
