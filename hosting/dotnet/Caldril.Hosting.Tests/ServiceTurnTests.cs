@@ -33,8 +33,10 @@ public sealed class ServiceTurnTests
     }
 
     // spec: VM-FIBER-013(1), VM-FIBER-013(3), CONTRACT-SERVICE-004(15)
-    [Fact]
-    public async Task ASlowHandlerHoldsTheTurnAndAWaitingOperationDoesNot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASlowHandlerHoldsTheTurnAndAWaitingOperationDoesNot(bool asynchronous)
     {
         using var program = await TestPrograms.CompileAsync("service-turn", $$"""
             /** @intrinsic service_request */
@@ -51,10 +53,55 @@ public sealed class ServiceTurnTests
         machine.RegisterService(new ConsoleServiceDispatcher(console));
         machine.GrantRoot(ConsoleServiceDispatcher.Kind, ServiceRights.Read | ServiceRights.Write);
 
-        var exit = machine.Run(RillRunLimits.Default, TestContext.Current.CancellationToken);
+        var exit = asynchronous
+            ? await machine.RunAsync(RillRunLimits.Default, TestContext.Current.CancellationToken)
+            : machine.Run(RillRunLimits.Default, TestContext.Current.CancellationToken);
 
         Assert.True(exit.Status == RillExitStatus.Returned, exit.Report);
         Assert.Equal(["1", "2", "read", "4", "5"], console.Lines);
+    }
+
+    private sealed class PendingConsole : ConsoleServiceStub
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask WriteLineAsync(string text, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Finish.Task;
+        }
+
+        public override ValueTask WriteAsync(string text, CancellationToken cancellationToken) =>
+            WriteLineAsync(text, cancellationToken);
+    }
+
+    // spec: CONTRACT-HOST-010(3)
+    [Fact]
+    public async Task CancellationWhileAwaitingAReplyStopsTheDriveAndReleasesTheMachine()
+    {
+        using var program = await TestPrograms.CompileAsync("pending", "console.log(42);", program: true);
+        var console = new PendingConsole();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        try
+        {
+            using var machine = program.Load();
+            machine.RegisterService(new ConsoleServiceDispatcher(console));
+            machine.GrantRoot(ConsoleServiceDispatcher.Kind, ServiceRights.Write);
+            var run = machine.RunAsync(RillRunLimits.Default, stop.Token);
+            await console.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), stop.Token);
+            Assert.False(run.IsCompleted);
+            Assert.Throws<InvalidOperationException>(() => machine.Step(1));
+            await stop.CancelAsync();
+            var exit = await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(RillStopReason.Cancelled, exit.StopReason);
+            Assert.True(machine.Accounting().StepsCounted);
+        }
+        finally
+        {
+            // A host is allowed to finish after cancellation and disposal.
+            console.Finish.TrySetResult();
+        }
     }
 
     private sealed class Unmarked(IServiceDispatcher inner) : IServiceDispatcher

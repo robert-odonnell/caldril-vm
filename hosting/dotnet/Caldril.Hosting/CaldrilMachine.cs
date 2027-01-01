@@ -518,14 +518,29 @@ public sealed class RillMachine : IDisposable
     /// only report its <see cref="Accounting"/> and be disposed. A machine runs once.
     /// </remarks>
     // spec: HOST-STEP-004(3)
-    public RillExit Run(RillRunLimits limits, CancellationToken cancellation = default)
+    public RillExit Run(RillRunLimits limits, CancellationToken cancellation = default) =>
+        RunCoreAsync(limits, false, cancellation).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Drives the selected entry with the same limits and accounting as <see cref="Run(RillRunLimits, CancellationToken)"/>.
+    /// Runs slices on the calling thread until the first wait. A service reply can resume the drive
+    /// on another thread. Await the run before disposing the machine, even after cancellation.
+    /// </summary>
+    public Task<RillExit> RunAsync(RillRunLimits limits, CancellationToken cancellation = default) =>
+        RunCoreAsync(limits, true, cancellation);
+
+    // spec: CONTRACT-HOST-010(3), HOST-STEP-002(1)
+    private async Task<RillExit> RunCoreAsync(RillRunLimits limits, bool asynchronous, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(limits);
         if (limits.SliceSteps == 0)
             throw new ArgumentOutOfRangeException(nameof(limits), "a slice is at least one step");
+        using var ready = new ReplySignal();
         EnterDrive();
         try
         {
+            foreach (var service in registrations)
+                service.ReplyReady = ready.Notify;
             BeginCore(limits.MaxSteps);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (true)
@@ -546,31 +561,67 @@ public sealed class RillMachine : IDisposable
                     case RillDriveState.Idle when drive.DeadlineMs < 0:
                         return Stopped(RillStopReason.Stalled);
                     case RillDriveState.Idle:
-                        Wait(TimeSpan.FromMilliseconds(Math.Max(1, drive.DeadlineMs)), limits, clock, cancellation);
-                        continue;
                     case RillDriveState.Blocked:
-                        // A service completes from another thread; look again shortly.
-                        Wait(TimeSpan.FromMilliseconds(1), limits, clock, cancellation);
+                        // With a single isolate, a pending managed service wakes us itself.
+                        // Independent isolates can unblock without a managed notification.
+                        var delay = drive.State == RillDriveState.Idle
+                            ? (int)Math.Clamp(drive.DeadlineMs, 1, int.MaxValue)
+                            : Budget.Isolates == 0 && registrations.Count != 0 ? int.MaxValue : 1;
+                        if (limits.Deadline is { } until)
+                        {
+                            var left = (until - clock.Elapsed).TotalMilliseconds;
+                            if (left <= 0)
+                                return Stopped(RillStopReason.Deadline);
+                            delay = (int)Math.Min(delay, Math.Ceiling(left));
+                        }
+                        try
+                        {
+                            if (asynchronous)
+                                await ready.Semaphore.WaitAsync(delay, cancellation).ConfigureAwait(false);
+                            else
+                                ready.Semaphore.Wait(delay, cancellation);
+                        }
+                        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                        {
+                            return Stopped(RillStopReason.Cancelled);
+                        }
                         continue;
                 }
             }
         }
         finally
         {
+            foreach (var service in registrations)
+                service.ReplyReady = null;
             LeaveDrive();
         }
     }
 
-    private static void Wait(TimeSpan wanted, RillRunLimits limits, System.Diagnostics.Stopwatch clock,
-                             CancellationToken cancellation)
+    // A reply between Drive and Wait must be remembered. Multiple queued replies require one
+    // wake-up. Close the signal under the same lock as a late callback's Release.
+    private sealed class ReplySignal : IDisposable
     {
-        if (limits.Deadline is { } deadline)
+        private readonly Lock gate = new();
+        private bool closed;
+        internal SemaphoreSlim Semaphore { get; } = new(0, 1);
+
+        internal void Notify()
         {
-            var left = deadline - clock.Elapsed;
-            if (left < wanted)
-                wanted = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+            lock (gate)
+            {
+                if (!closed && Semaphore.CurrentCount == 0)
+                    Semaphore.Release();
+            }
         }
-        cancellation.WaitHandle.WaitOne(wanted);
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                closed = true;
+                Semaphore.Dispose();
+            }
+        }
     }
 
     private static RillExit Stopped(RillStopReason reason) =>

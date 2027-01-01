@@ -40,6 +40,9 @@ invocation.SetNativeState(library.Name, request);  // Native callbacks read Rill
 var decision = invocation.Run(RillRunLimits.Default);
 ```
 
+- `await machine.RunAsync(limits, cancellationToken)` drives the same slices and keeps the same
+  accounting. A pending service can release the caller's thread until it replies. Await the
+  result before disposing the machine, including after cancellation. A late reply is discarded.
 - `Run(RillRunLimits, CancellationToken)` steps the machine and stops it hard at a step limit, a
   deadline or a cancellation; `Run()` is the blocking run, whose shutdown is cooperative.
 - `Accounting().Steps` counts the root and its deferred isolates on the stepped drive. After

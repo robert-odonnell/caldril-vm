@@ -22,6 +22,9 @@ namespace Caldril.Hosting;
 internal sealed class ServiceRegistration : IDisposable
 {
     private readonly IServiceDispatcher dispatcher;
+    // Publish the answer to the machine before waking its stepped driver.
+    // A completion can race cancellation and outlive the registration.
+    internal volatile Action? ReplyReady;
     private readonly ConcurrentDictionary<IntPtr, CancellationTokenSource> live = new();
     private GCHandle self;
 
@@ -85,8 +88,9 @@ internal sealed class ServiceRegistration : IDisposable
 
     public void Dispose()
     {
-        foreach (var source in live.Values)
-            source.Dispose();
+        // The machine has cancelled its requests. A dispatcher can still be
+        // unwinding or observing its token. RunAsync owns each token source.
+        ReplyReady = null;
         live.Clear();
         if (self.IsAllocated)
             self.Free();
@@ -160,6 +164,7 @@ internal sealed class ServiceRegistration : IDisposable
             source.Dispose();
         }
         Complete(request, answer);
+        ReplyReady?.Invoke();
     }
 
     private static unsafe void Complete(IntPtr request, ServiceAnswer answer)
