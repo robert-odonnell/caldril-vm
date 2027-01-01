@@ -1,0 +1,12 @@
+// spec: HOST-STEP-002(6), VM-ISO-001(3)
+export fn main() -> i32 {
+  let child = @isolate_spawn_granted(fn(args: array<u8>) -> array<u8> {
+    let mut n = 0;
+    while (n < 10000) {
+      n = n + 1;
+    }
+    args[0] = (n / 100) as u8;
+    return args;
+  }, [0 as u8], new array<i32>(0));
+  return (@isolate_join(child)[0] as i32) - 100;
+}

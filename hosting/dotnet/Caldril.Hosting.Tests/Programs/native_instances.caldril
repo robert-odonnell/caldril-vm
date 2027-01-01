@@ -1,0 +1,16 @@
+using Std;
+native("test.managed-plugin", version = 1, grants = ["use"]) interface IPlugin {
+  fn Caller() -> i32;
+}
+
+fn child(args: array<u8>) -> array<u8> {
+  let plugin = create<IPlugin>();
+  return [plugin.Caller() as u8];
+}
+
+export fn main() -> i32 {
+  let grants = Grants.none().grantNative("test.managed-plugin", 1);
+  let one = Iso.spawnWith(child, new array<u8>(0), grants);
+  let two = Iso.spawnWith(child, new array<u8>(0), grants);
+  return (Iso.join(one)[0] as i32) * 10 + (Iso.join(two)[0] as i32);
+}

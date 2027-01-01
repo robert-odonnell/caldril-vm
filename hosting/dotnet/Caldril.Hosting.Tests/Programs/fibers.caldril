@@ -1,0 +1,7 @@
+using Std;
+
+fn main() -> i32 {
+  let first = Fib.spawn(fn() { return 1; });
+  let second = Fib.spawn(fn() { return 2; });
+  return Fib.join(first) + Fib.join(second);
+}

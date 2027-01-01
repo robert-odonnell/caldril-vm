@@ -1,0 +1,5 @@
+namespace Example;
+export interface Value { fn get() -> i32; }
+export class First implements Value { constructor() {} fn get() -> i32 { return 42; } }
+export class Second implements Value { constructor() {} fn get() -> i32 { return 7; } }
+export fn main() -> i32 { let value: Value = new First(); return value.get(); }

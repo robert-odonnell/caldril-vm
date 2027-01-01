@@ -1,0 +1,19 @@
+using Std;
+
+native("test.isolates", version = 1, grants = ["read"]) interface IProbe {
+  static fn Caller() -> i32;
+}
+native("test.isolates", version = 1) interface IOpenProbe {
+  static fn Caller() -> i32;
+}
+
+fn child(args: array<u8>) -> array<u8> {
+  return [IProbe.Caller() as u8];
+}
+
+export fn main() -> i32 {
+  let grants = Grants.none().grantNative("test.isolates", 1);
+  let first = Iso.spawnWith(child, new array<u8>(0), grants);
+  let second = Iso.spawnWith(child, new array<u8>(0), grants);
+  return (Iso.join(first)[0] as i32) * 10 + (Iso.join(second)[0] as i32);
+}

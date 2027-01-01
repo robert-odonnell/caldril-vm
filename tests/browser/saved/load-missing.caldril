@@ -1,0 +1,4 @@
+native("test.isolates", version = 1, grants = ["read"]) interface IProbe {
+  static fn Caller() -> i32;
+}
+export fn main() -> i32 { return IProbe.Caller(); }

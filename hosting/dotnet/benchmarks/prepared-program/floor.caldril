@@ -1,0 +1,5 @@
+export fn main() -> i32 {
+  let operation = "read";
+  if (operation == "read" || operation == "inspect") return 1;
+  return 0;
+}

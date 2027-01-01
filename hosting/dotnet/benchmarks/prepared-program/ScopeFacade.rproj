@@ -1,0 +1,4 @@
+module: ScopeFacade
+language: typescript
+files:
+  facade.ts

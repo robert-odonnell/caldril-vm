@@ -1,0 +1,6 @@
+using Std;
+
+fn main() -> i32 {
+  @byte_storage_buffer(new array<i32>(0));
+  return 0;
+}

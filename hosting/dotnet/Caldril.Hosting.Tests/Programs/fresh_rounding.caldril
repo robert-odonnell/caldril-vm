@@ -1,0 +1,19 @@
+native("test.rounding", version = 1, grants = ["change"]) interface IRounding {
+  static fn Change() -> void;
+}
+fn add(a: f64, b: f64) -> f64 { return a + b; }
+fn mul(a: f64, b: f64) -> f64 { return a * b; }
+fn calculate() -> f64 {
+  let rounded: f64 = add(1.0, 1.1102230246251565e-16);
+  if (rounded != 1.0) { return rounded; }
+  let doubled: f64 = mul(1.1125369292536007e-308, 2.0);
+  if (doubled != 2.2250738585072014e-308) { return doubled; }
+  return mul(2.2250738585072014e-308, 0.5);
+}
+fn main() -> f64 {
+  let before: f64 = calculate();
+  IRounding.Change();
+  let after: f64 = calculate();
+  if (before != after) { return 2.0; }
+  return after;
+}

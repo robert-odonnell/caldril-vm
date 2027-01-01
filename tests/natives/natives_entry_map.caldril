@@ -1,0 +1,75 @@
+// Host natives with a map of entries: a native reads and builds a class of the Map role laid out as
+// TypeScript's Map is (Caldril.TypeScript.Runtime/Library/collections.ts).
+// The former Caldril frontend produced natives_entry_map.rmod with --no-stdlib.
+class Entry<K, V> {
+  constructor(key: K, value: V) {
+    this.key = key;
+    this.value = value;
+  }
+  mut key: K;
+  mut value: V;
+}
+
+// spec: VM-LOAD-009(6)
+export intrinsic role(Map) class Table<K, V> {
+  constructor() {
+    this.entries = new array<Entry<K, V>?>(2);
+    this.hashes = new array<f64>(2);
+    this.order = new array<f64>(2);
+    this.live = new array<bool>(2);
+    this.slots = new array<f64>(4);
+    this.used = 0.0;
+    this.size = 0.0;
+    this.next = 0.0;
+  }
+
+  // Appends an entry, a deleted one when it is not live. The table has room for two.
+  fn put(key: K, value: V, isLive: bool) -> void {
+    let at = this.used as i32;
+    if (isLive) {
+      this.entries[at] = new Entry<K, V>(key, value);
+      this.size = this.size + 1.0;
+    }
+    this.order[at] = this.next;
+    this.live[at] = isLive;
+    this.used = this.used + 1.0;
+    this.next = this.next + 1.0;
+  }
+
+  mut entries: array<Entry<K, V>?>;
+  mut hashes: array<f64>;
+  mut order: array<f64>;
+  mut live: array<bool>;
+  mut slots: array<f64>;
+  mut used: f64;
+  mut size: f64;
+  mut next: f64;
+}
+
+native("test.table", version = 1) interface ITable {
+  // The sum of a map's values, each times its place from 1.
+  fn Sum(map: Table<string, f64>) -> f64;
+  // Adds the keys k0 to k9 with the values 0 to 9, then k3 again, which must be refused.
+  fn Fill(map: Table<string, f64>) -> void;
+  // A new map of 2 to "b" and 0 to "z". Its keys are added as 2, -0, then 0 and NaN twice.
+  fn Make() -> Table<f64, string>;
+}
+
+export fn main() -> i32 {
+  let native: ITable = create<ITable>();
+  let read = new Table<string, f64>();
+  read.put("gone", 100.0, false);
+  read.put("x", 1.5, true);
+  let sum = native.Sum(read);                       // 1.5: the deleted entry is not counted
+  native.Fill(read);
+  let filled = native.Sum(read);                    // 1.5 + (0*2 + 1*3 + ... + 9*11) = 376.5
+  let last = read.entries[11]!.key == "k9" && read.order[11] == 11.0 && read.live[11] &&
+    read.slots.length() == 0 && read.used == 12.0 && read.size == 11.0 && read.next == 12.0;
+  let made = native.Make();
+  let zero = made.entries[1]!;
+  let isZero = zero.value == "z" && 1.0 / zero.key > 0.0;   // -0 is held as 0
+  let mut result = (sum * 10.0 + filled * 1000.0) as i32;   // 376515
+  if (last) result = result + 1000000;
+  if (isZero && made.size == 3.0) result = result + 2000000;
+  return result;                                    // 3376515
+}

@@ -1,0 +1,4 @@
+module: prepared_initialization
+language: typescript
+files:
+  prepared_initialization.ts

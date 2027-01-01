@@ -1,0 +1,6 @@
+using Std;
+
+fn main() -> i32 {
+  @isolate_outcome(Iso.spawn(fn(args: array<u8>) -> array<u8> { return args; }, new array<u8>(0)).handle, new array<i32>(2), new array<string>(2));
+  return 0;
+}

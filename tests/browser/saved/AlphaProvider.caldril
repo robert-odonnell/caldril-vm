@@ -1,0 +1,14 @@
+using ProvisionEntry;
+
+class Base {
+  mut value: i32;
+  constructor(value: i32) { this.value = value; }
+  fn read() -> i32 { return this.value; }
+}
+export class Gear : Base implements Generator {
+  constructor() : base(7) {}
+  fn get() -> i32 { this.value = this.value + 1; return this.value - 1; }
+}
+export token Shared : Token<Generator>;
+export token Extra : Provision<Generator>;
+provide(Parts, Gear);

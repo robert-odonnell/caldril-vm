@@ -1,0 +1,21 @@
+export record Request(operation: string, scopes: array<string>, weight: f64);
+export record Decision(allow: bool, reason: string);
+
+native("test.policy", version = 1, grants = ["read"]) interface IRequest {
+  static fn Input() -> Request;
+  native(grants = ["decide"]) static fn Decide(decision: Decision) -> i32;
+}
+
+export fn check() -> f64 {
+  let request = IRequest.Input();
+  let mut allow = false;
+  let mut i = 0;
+  while (i < request.scopes.length()) {
+    if (request.scopes.get(i) == "admin") {
+      allow = true;
+    }
+    i = i + 1;
+  }
+  let code = IRequest.Decide(new Decision(allow, request.operation));
+  return request.weight * 0.5 + (code as f64);
+}

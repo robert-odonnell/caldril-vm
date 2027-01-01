@@ -1,0 +1,51 @@
+{
+  "service": "greeter",
+  "className": "GreeterService",
+  "kind": 16,
+  "version": 3,
+  "errors": [
+    { "name": "EmptyName", "code": 1 }
+  ],
+  "types": [
+    {
+      "name": "Guest",
+      "fields": [
+        { "name": "name", "type": "string" },
+        { "name": "seat", "type": "i32" }
+      ]
+    },
+    {
+      "name": "Party",
+      "fields": [
+        { "name": "host", "type": "string" },
+        { "name": "guests", "type": "list<Guest>" }
+      ]
+    },
+    {
+      "name": "Inner",
+      "fields": [
+        { "name": "label", "type": "string" }
+      ]
+    },
+    {
+      "name": "Middle",
+      "fields": [
+        { "name": "inner", "type": "Inner" }
+      ]
+    },
+    {
+      "name": "Nested",
+      "fields": [
+        { "name": "middle", "type": "Middle" },
+        { "name": "rows", "type": "list<list<i32>>" }
+      ]
+    }
+  ],
+  "operations": [
+    {"name": "greet", "op": 1, "rights": ["invoke"], "request": [{"name": "name", "type": "string"}], "response": [{"name": "greeting", "type": "string"}]},
+    {"name": "greeted", "op": 2, "rights": ["invoke"], "request": [], "response": [{"name": "count", "type": "i32"}]},
+    {"name": "greetParty", "op": 3, "rights": ["invoke"], "request": [{"name": "party", "type": "Party"}], "response": [{"name": "greeting", "type": "string"}]},
+    {"name": "seating", "op": 4, "rights": ["invoke"], "request": [], "response": [{"name": "guests", "type": "list<Guest>"}]},
+    {"name": "echoNested", "op": 5, "rights": ["invoke"], "request": [{"name": "value", "type": "Nested"}], "response": [{"name": "value", "type": "Nested"}]}
+  ]
+}

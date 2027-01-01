@@ -1,0 +1,32 @@
+using Std;
+
+fn work(args: array<u8>) -> array<u8> {
+  while (true) {
+    let block = new array<u8>(4096);
+    args[0] = block[0];
+  }
+  return args;
+}
+
+fn echo(args: array<u8>) -> array<u8> { return args; }
+
+fn main() -> i32 {
+  let args = new array<u8>(1);
+  args[0] = 42 as u8;
+  let ready = Port.create(1);
+  let sibling = Iso.spawn(fn(bytes: array<u8>) {
+    let gate = Port.create(1);
+    Port.sendWith(ready, new array<u8>(0), [Port.sender(gate)]);
+    return Port.receive(gate);
+  }, args);
+  let release = Port.receiveMessage(ready).caps[0];
+  let busy = Iso.spawnWith(work, args, Grants.none().units(32));
+  let failed = Iso.outcome(busy);
+  if (failed.ok || failed.trapCode == 0 || failed.displayName != "BudgetExhausted") return 1;
+  Console.println(failed.message);
+  if (!Port.send(release, args)) return 2;
+  if (Iso.join(sibling)[0] != 42 as u8) return 3;
+  let next = Iso.spawn(echo, args);
+  if (Iso.join(next)[0] != 42 as u8) return 4;
+  return 0;
+}

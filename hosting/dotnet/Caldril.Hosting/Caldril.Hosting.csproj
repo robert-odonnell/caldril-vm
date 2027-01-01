@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Caldril.Hosting</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    The package (CONTRACT-HOST-010(5)): Caldril.Hosting and the native
+    caldril_host it binds, in runtimes/<rid>/native, where .NET's default probing loads it.
+    Its major.minor is the Host ABI it binds, which
+    `rl run docs.check` compares with caldril_host.h; the patch counts this library's own
+    releases. Its prerelease label names the caldril-vm commit it is packed from
+    (<version>-g<12 hex digits>), and it is packed only from a clean caldril-vm tree, so one version
+    always holds the same bytes and a package cache can never mix two builds under one name.
+    `rl run hosting.pack` builds it from the caldril_host in bin/; a package with no native
+    library is refused rather than published.
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Caldril.Hosting</PackageId>
+    <VersionPrefix>5.3.0</VersionPrefix>
+    <Authors>Caldril</Authors>
+    <Description>Embeds the Caldril machine in a .NET process through the Caldril Host ABI: the stepped drive with a hard stop, budgets, host natives, world services, the typed result and accounting.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RillNativeDirectory Condition="'$(RillNativeDirectory)' == ''">$(MSBuildThisFileDirectory)../../../../../bin</RillNativeDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="$(RillNativeDirectory)/libcaldril_host.so" Pack="true" PackagePath="runtimes/linux-x64/native/"
+          Visible="false" Condition="Exists('$(RillNativeDirectory)/libcaldril_host.so')" />
+    <None Include="$(RillNativeDirectory)/caldril_host.dll" Pack="true" PackagePath="runtimes/win-x64/native/"
+          Visible="false" Condition="Exists('$(RillNativeDirectory)/caldril_host.dll')" />
+  </ItemGroup>
+
+  <!-- CONTRACT-HOST-010(5): the version names the commit, so the tree must be that commit. -->
+  <Target Name="RillHostingPackageVersion" BeforeTargets="_IntermediatePack;_CalculateInputsOutputsForPack;GenerateNuspec">
+    <Exec Command="git rev-parse --verify HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="RillVmCommit" />
+    </Exec>
+    <Exec Command="git status --porcelain" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="RillVmChanges" />
+    </Exec>
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(RillVmCommit)', '^[0-9a-f]{40}$'))"
+           Text="Caldril.Hosting is packed from a caldril-vm Git checkout, whose commit names the version; none was found" />
+    <Error Condition="'$(RillVmChanges)' != ''"
+           Text="caldril-vm has uncommitted changes; commit them before packing, because the package version names commit $(RillVmCommit): $(RillVmChanges)" />
+    <PropertyGroup>
+      <PackageVersion>$(VersionPrefix)-g$(RillVmCommit.Substring(0, 12))</PackageVersion>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="RequireRillHostNative" BeforeTargets="GenerateNuspec"
+          Condition="!Exists('$(RillNativeDirectory)/libcaldril_host.so') And !Exists('$(RillNativeDirectory)/caldril_host.dll')">
+    <Error Text="no caldril_host in $(RillNativeDirectory): build it first (rl run package.build), or set RillNativeDirectory" />
+  </Target>
+
+</Project>

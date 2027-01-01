@@ -1,0 +1,57 @@
+using Std;
+
+// An isolate handle is a capability, and reaches another isolate only by
+// delegation: captured by a spawned closure, or attached to a message
+// (VM-ISO-010, CONTRACT-DELEGATE-001). Delegation copies it, so the spawner keeps
+// its own, and the copy carries join and cancel.
+
+fn worker(args: array<u8>) -> array<u8> {
+  let result = new array<u8>(1);
+  result[0] = 21 as u8;
+  return result;
+}
+
+// Parks for ever on a mailbox nobody else can reach.
+fn parked(args: array<u8>) -> array<u8> {
+  let gate = Port.create(1);
+  return Port.receive(gate);
+}
+
+fn main() -> i32 {
+  let target = Iso.spawn(worker, new array<u8>(0));
+
+  let joiner = Iso.spawn(fn(args: array<u8>) {
+    return Iso.join(target);
+  }, new array<u8>(0));
+  if ((Iso.join(joiner)[0] as i32) != 21) return 1;
+  Console.println("a captured handle joins in the isolate it was handed to");
+
+  if ((Iso.join(target)[0] as i32) != 21) return 2;
+  Console.println("the spawner's own handle still joins");
+
+  let inbox = Port.create(1);
+  let late = Iso.spawn(fn(args: array<u8>) {
+    let mine = Port.create(1);
+    Port.sendWith(inbox, new array<u8>(0), [Port.sender(mine)]);
+    let message = Iso.receiveMessage(mine);
+    return Iso.join(message.isolates[0]);
+  }, new array<u8>(0));
+  let hello = Port.receiveMessage(inbox);
+  if (!Iso.sendWith(hello.caps[0], new array<u8>(0), [target])) return 3;
+  if ((Iso.join(late)[0] as i32) != 21) return 4;
+  Console.println("an attached handle joins in the isolate that received it");
+
+  let sleeper = Iso.spawn(parked, new array<u8>(0));
+  let canceller = Iso.spawn(fn(args: array<u8>) {
+    Iso.cancel(sleeper);
+    return new array<u8>(0);
+  }, new array<u8>(0));
+  Iso.join(canceller);
+  if (Iso.join(sleeper).length() != 0) return 5;
+  Console.println("a delegated handle cancels, and the spawner joins the cancelled isolate");
+
+  let watcher = Iso.observer(target);
+  if ((Iso.join(watcher)[0] as i32) != 21) return 6;
+  Console.println("an observer joins");
+  return 0;
+}

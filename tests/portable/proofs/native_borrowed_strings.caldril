@@ -1,0 +1,35 @@
+// spec: CONTRACT-NATIVES-004(4)
+// The former Caldril frontend produced tests/natives/native_borrowed_strings.rmod with --no-stdlib.
+
+type TextOrNumber = string | i32;
+record Envelope(values: array<string?>);
+
+native("test.borrowed-string", version = 1) interface IRequest {
+  static fn unionValue(value: TextOrNumber) -> TextOrNumber;
+  static fn envelope(value: Envelope) -> Envelope;
+}
+
+fn malformed() -> string {
+  let bytes = new array<u8>(2);
+  bytes[0] = 195;
+  bytes[1] = 40;
+  return @string_from_bytes_utf8(bytes);
+}
+
+export fn main() -> i32 {
+  let value = IRequest.unionValue(malformed());
+  if (value is string) {
+    return 42;
+  }
+  return 0;
+}
+
+export fn nestedEntry() -> i32 {
+  let values = new array<string?>(1);
+  values[0] = malformed();
+  let result = IRequest.envelope(new Envelope(values));
+  if (result.values[0] != null) {
+    return 42;
+  }
+  return 0;
+}

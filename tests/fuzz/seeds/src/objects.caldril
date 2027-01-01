@@ -1,0 +1,117 @@
+// A loader fuzzer seed (engineering/vm-loader-hardening.html): classes, an
+// interface, a generic class, closures, records, arrays, strings, declared
+// error codes (ERROR_CODES) and handlers in one module that needs no library.
+interface Shape {
+  fn area() -> i32;
+  fn name() -> string;
+}
+
+class Square implements Shape {
+  constructor(side: i32) { this.side = side; }
+  mut side: i32;
+  fn area() -> i32 { return this.side * this.side; }
+  fn name() -> string { return "square"; }
+}
+
+class Strip implements Shape {
+  constructor(width: i32, height: i32) { this.width = width; this.height = height; }
+  mut width: i32;
+  mut height: i32;
+  fn area() -> i32 { return this.width * this.height; }
+  fn name() -> string { return "strip"; }
+}
+
+class Box<T> {
+  constructor(value: T) { this.value = value; }
+  mut value: T;
+  fn get() -> T { return this.value; }
+  fn set(value: T) -> void { this.value = value; }
+}
+
+record Pair(left: i32, right: i32);
+
+fn total(shapes: array<Shape>) -> i32 {
+  let mut sum = 0;
+  let mut i = 0;
+  while (i < shapes.length()) {
+    sum = sum + shapes[i].area();
+    i = i + 1;
+  }
+  return sum;
+}
+
+fn apply(f: fn(i32) -> i32, value: i32) -> i32 {
+  return f(value);
+}
+
+class Detail {
+  constructor(code: i32) { this.code = code; }
+  mut code: i32;
+}
+
+error Refused;
+error Failed(Detail);
+
+fn check(value: i32) -> i32 {
+  if (value == 0) throw Refused;
+  if (value < 0) throw Failed(new Detail(-value));
+  return value;
+}
+
+fn guarded(values: array<i32>, value: i32) -> i32 {
+  let mut result = 0;
+  try {
+    result = check(value);
+  }
+  catch (Refused) {
+    result = -1;
+  }
+  catch (Failed(detail)) {
+    result = detail.code;
+  }
+  finally {
+    values[0] = values[0] + 1;
+  }
+  return result;
+}
+
+fn rethrown(value: i32) -> i32 {
+  try {
+    try {
+      return check(value);
+    }
+    catch (Refused) {
+      throw;
+    }
+  }
+  catch (Refused) {
+    return 7;
+  }
+}
+
+fn main() -> i32 {
+  let shapes = new array<Shape>(3);
+  shapes[0] = new Square(3);
+  shapes[1] = new Strip(2, 5);
+  shapes[2] = new Square(1);
+  let mut result = total(shapes);
+
+  let box = new Box<i32>(result);
+  box.set(box.get() + 1);
+  let names = new Box<string>(shapes[1].name());
+  result = box.get() + names.get().length();
+
+  let offset = 4;
+  let add = fn(value: i32) -> i32 { return value + offset; };
+  result = apply(add, result);
+
+  let pair = new Pair(result, 2);
+  let values = new array<i32>(4);
+  values[0] = pair.left;
+  values[1] = pair.right;
+  result = guarded(values, 1) + guarded(values, 0) + guarded(values, -5) + rethrown(0) + values[0];
+
+  let text = "seed".concat("-").concat(names.get());
+  if (text.length() != 10) { return 1; }
+  return result % 100;
+}

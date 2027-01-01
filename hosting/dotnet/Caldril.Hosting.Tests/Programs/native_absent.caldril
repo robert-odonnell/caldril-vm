@@ -1,0 +1,12 @@
+record Item(label: string?, count: i32);
+
+native("test.absent", version = 1) interface IAbsent {
+  static fn Look(marker: i32, none: string?, four: i32, item: Item, items: array<string?>) -> i32;
+}
+
+export fn main() -> i32 {
+  let marker = 305419896;
+  let none: string? = null;
+  let items: array<string?> = [none, "text"];
+  return IAbsent.Look(marker, none, 4, new Item(none, 4), items);
+}

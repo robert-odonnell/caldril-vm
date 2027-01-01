@@ -1,0 +1,4 @@
+module: ScopePolicy
+language: typescript
+files:
+  scopes.ts

@@ -1,0 +1,7 @@
+# A loader fuzzer seed (engineering/vm-loader-hardening.html): a program over the
+# Units library project (src/units, supplied with -r by fuzz-seeds).
+module: App
+language: typescript
+main: main.ts
+files:
+  main.ts

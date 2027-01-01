@@ -1,0 +1,11 @@
+using Std;
+
+fn main() -> i32 {
+  let a = new array<i64>(8388608);
+  if (a.length() == 1) {
+    Console.println("length 1: size wrapped");
+    return 1;
+  }
+  Console.println("full length");
+  return 0;
+}

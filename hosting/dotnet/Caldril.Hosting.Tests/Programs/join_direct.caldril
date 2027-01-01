@@ -1,0 +1,11 @@
+using Std;
+fn fail(bytes: array<u8>) -> array<u8> {
+  @assert(false);
+  return bytes;
+}
+
+fn main() -> i32 {
+  let bytes = new array<u8>(0);
+  Iso.join(Iso.spawn(fail, bytes));
+  return 0;
+}

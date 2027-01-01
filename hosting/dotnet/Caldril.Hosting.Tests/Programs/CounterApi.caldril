@@ -1,0 +1,8 @@
+namespace CounterApi;
+export native("test.linked-counter", version = 2, grants = ["read"]) interface Counter {
+  native(name = "read-count", grants = ["extra"]) fn read() -> i32;
+}
+export native("test.linked-counter", version = 2, grants = ["read"]) interface Defaults {
+  native(name = "read-default") static fn count() -> i32;
+}
+export fn make() -> Counter { return create<Counter>(); }

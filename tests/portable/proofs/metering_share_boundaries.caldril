@@ -1,0 +1,50 @@
+// spec: HOST-STEP-003(6)
+error Refused;
+
+fn waitForCancellation(args: array<u8>) -> array<u8> {
+  try {
+    let mut n = 0;
+    while (n < 100000) { n = n + 1; }
+    args[0] = (n / 10000) as u8;
+  }
+  finally {
+    args[0] = 42 as u8;
+  }
+  return args;
+}
+
+export fn returned() -> i32 {
+  @isolate_spawn_granted(waitForCancellation, [0 as u8], new array<i32>(0));
+  return 7;
+}
+
+export fn trapped() -> i32 {
+  @isolate_spawn_granted(waitForCancellation, [0 as u8], new array<i32>(0));
+  throw Refused;
+}
+
+export fn reuse() -> i32 {
+  let first = @isolate_spawn_granted(fn(args: array<u8>) -> array<u8> {
+    return args;
+  }, new array<u8>(0), new array<i32>(0));
+  @isolate_join(first);
+  let second = @isolate_spawn_granted(fn(args: array<u8>) -> array<u8> {
+    return args;
+  }, new array<u8>(0), new array<i32>(0));
+  return @array_length(@isolate_join(second));
+}
+
+export fn unjoined() -> i32 {
+  let identity = fn(args: array<u8>) -> array<u8> { return args; };
+  @isolate_spawn_granted(identity, new array<u8>(0), new array<i32>(0));
+  let second = @isolate_spawn_granted(identity, new array<u8>(0), new array<i32>(0));
+  return @array_length(@isolate_join(second));
+}
+
+export fn owed() -> i32 {
+  let child = @isolate_spawn_granted(fn(args: array<u8>) -> array<u8> {
+    @service_request(@grant_lookup(32), 1, args, 0);
+    return args;
+  }, new array<u8>(0), [1, 32, 16]);
+  return @array_length(@isolate_join(child));
+}

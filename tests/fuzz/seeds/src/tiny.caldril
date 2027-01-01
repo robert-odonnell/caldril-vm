@@ -1,0 +1,15 @@
+// A loader fuzzer seed (engineering/vm-loader-hardening.html): the smallest program
+// worth mutating, so that every byte of it can be swept in the CTest run.
+fn step(value: i32) -> i32 {
+  return (value * 31 + 7) % 1009;
+}
+
+fn main() -> i32 {
+  let mut i: i32 = 0;
+  let mut sum: i32 = 0;
+  while (i < 40) {
+    sum = step(sum + i);
+    i = i + 1;
+  }
+  return sum % 100;
+}

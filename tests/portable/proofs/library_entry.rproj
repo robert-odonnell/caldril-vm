@@ -1,0 +1,6 @@
+module: library_entry
+language: typescript
+files:
+  library_entry_state.ts
+  library_entry.ts
+  library_entry_other.ts

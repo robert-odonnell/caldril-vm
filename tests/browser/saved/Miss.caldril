@@ -1,0 +1,9 @@
+using Std;
+
+export interface Generator { fn get() -> i32; }
+export token Parts : Provision<Generator>;
+
+fn main() -> i32 {
+  @provider_not_found(providers(Parts).data, "none", "d", "t");
+  return 0;
+}

@@ -1,0 +1,37 @@
+// An ordinary module calls the VM's intrinsics itself. Std's wrappers are not used for any of them.
+using Std;
+
+export interface Generator { fn get() -> i32; }
+export token Parts : Provision<Generator>;
+export class Gear implements Generator { fn get() -> i32 { return 42; } }
+provide(Parts, Gear);
+
+fn outcome(child: Isolate, codes: i32) -> string {
+  let code = new array<i32>(codes);
+  let details = new array<string>(2);
+  let bytes = @isolate_outcome(child.handle, code, details);
+  return $"{bytes.length()} {code[0]}";
+}
+
+fn main() -> i32 {
+  let table = @weak_table_new();
+  let key = new Gear();
+  @weak_table_set(table, key, "kept");
+  Console.println($"{@weak_table_has(table, key)} {@cast<string>(@weak_table_get(table, key)!)} {@weak_table_delete(table, key)} {@weak_table_has(table, key)}");
+
+  let six = @bigint_from_i64(6);
+  let product = @bigint_binary(six, @result_get<bigint>(@bigint_parse("7", 10)), 2)!;
+  Console.println($"{@bigint_format(product, 16.0)!} {@bigint_compare(product, six)} {@bigint_to_i64(product)} {@bigint_binary(six, @bigint_from_i64(0), 3) == null}");
+
+  let spans = @regex_match("b", "", "abab", 2, 0)!;
+  Console.println($"{@regex_check("a+", "") == 0} {@regex_check("(", "") == 0} {spans[3]} {spans[4]} {spans[5]}");
+  Console.println($"{@string_to_upper_case("straße")} {@string_to_lower_case("ΟΔΟΣ")}");
+
+  let found = providers(Parts);
+  let made = @cast<Generator>(@provider_create(found.data, 0));
+  Console.println($"{made.get()}");
+
+  let child = Iso.spawn(fn(args: array<u8>) -> array<u8> { return args; }, new array<u8>(3));
+  Console.println($"{outcome(child, 1)}, {outcome(child, 3)}");
+  return 0;
+}

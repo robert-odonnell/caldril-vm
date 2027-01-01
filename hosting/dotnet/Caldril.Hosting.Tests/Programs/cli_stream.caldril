@@ -1,0 +1,15 @@
+using Std;
+
+fn fail(bytes: array<u8>) -> array<u8> {
+  @assert(false);
+  return bytes;
+}
+
+fn main() -> i32 {
+  Console.println("running");
+  let bytes = new array<u8>(0);
+  Iso.outcome(Iso.spawn(fail, bytes));
+  let child = Iso.spawn(fail, bytes);
+  Iso.join(child);
+  return 0;
+}

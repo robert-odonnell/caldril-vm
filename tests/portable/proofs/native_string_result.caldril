@@ -1,0 +1,12 @@
+// C ABI fault test fixture.
+// The former Caldril frontend produced tests/natives/native_string_result.rmod with --no-stdlib.
+native("test.string-result", version = 1) interface IRequest {
+  static fn value() -> string;
+}
+
+export fn main() -> i32 {
+  if (IRequest.value() == "") {
+    return 1;
+  }
+  return 0;
+}

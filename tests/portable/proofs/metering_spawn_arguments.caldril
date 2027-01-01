@@ -1,0 +1,13 @@
+fn main() -> i32 {
+  let args = new array<u8>(65536);
+  args[65535] = 40 as u8;
+  let captured = new array<u8>(4096);
+  captured[4095] = 2 as u8;
+  let child = @isolate_spawn_granted(fn(input: array<u8>) -> array<u8> {
+    @assert(@array_length(input) == 65536);
+    let result = new array<u8>(1);
+    result[0] = ((input[65535] as i32) + (captured[4095] as i32)) as u8;
+    return result;
+  }, args, [0, -1, -1, -1, -1, -1]);
+  return (@isolate_join(child)[0] as i32) - 42;
+}

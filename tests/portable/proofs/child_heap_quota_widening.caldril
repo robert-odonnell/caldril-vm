@@ -1,0 +1,11 @@
+using Std;
+
+// A heap quota above the spawner's own heap budget widens authority and traps
+// CapabilityWidening, rather than being clamped (VM-CAP-008).
+
+fn main() -> i32 {
+  Iso.spawnWith(fn(args: array<u8>) { return args; }, new array<u8>(0),
+    Grants.none().heapQuota(1073741824));
+  Console.println("a 1 GiB quota was admitted under a 512 MiB budget");
+  return 0;
+}

@@ -1,0 +1,6 @@
+using Std;
+
+fn main() -> i32 {
+  @weak_table_get("not a table", new array<i32>(0));
+  return 0;
+}

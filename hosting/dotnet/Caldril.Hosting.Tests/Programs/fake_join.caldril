@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  @trap_set_message("Joined isolate 2 trapped: made up");
+  throw AssertFail;
+}

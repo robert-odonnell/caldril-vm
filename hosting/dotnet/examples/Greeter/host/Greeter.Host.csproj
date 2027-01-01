@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Greeter.Host</RootNamespace>
+    <AssemblyName>Greeter.Host</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Caldril.Hosting\Caldril.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+# CMake build output
+/out/
+
+# .NET build and test output (hosting/dotnet)
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+*.user
+
+node_modules/
+
+# Keep the checked-in fuzz seeds and .NET test programs with their sources.
+*.rmod
+!tests/fuzz/seeds/**/*.rmod
+!/hosting/dotnet/Caldril.Hosting.Tests/Programs/*.rmod
+*.rdbg

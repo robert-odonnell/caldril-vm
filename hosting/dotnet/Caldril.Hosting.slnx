@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="Caldril.Hosting/Caldril.Hosting.csproj" />
+  </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/Greeter/host/Greeter.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="Caldril.Hosting.Tests/Caldril.Hosting.Tests.csproj" />
+  </Folder>
+</Solution>

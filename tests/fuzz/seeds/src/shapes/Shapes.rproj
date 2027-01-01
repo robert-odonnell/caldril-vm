@@ -1,0 +1,6 @@
+# A loader fuzzer seed (engineering/vm-loader-hardening.html).
+module: Shapes
+language: typescript
+main: main.ts
+files:
+  main.ts

@@ -1,0 +1,259 @@
+// Host natives: the VM tests' program.
+// The former Caldril frontend produced natives.rmod with --no-stdlib.
+export record Point(x: f64, y: f64);
+
+// Not exported: the host learns these names only from the module's type
+// witnesses (NATIVE_TYPES), never from debug information.
+record Circle(radius: f64);
+record Rect(width: f64, height: f64);
+type Shape = Circle | Rect;
+
+class Tagged {
+  mut tag: i32;
+}
+
+class Labelled : Tagged {
+  mut label: string;
+}
+
+// Native interfaces extend native interfaces (D13).
+native("test.sketch", version = 1, grants = ["model"]) interface IShape {
+  fn Area() -> f64;
+}
+
+native("test.sketch", version = 1, grants = ["model"]) interface IBody : IShape {
+  fn Volume() -> f64;
+}
+
+native("test.sketch", version = 1, grants = ["model"]) interface ISketch {
+  // A scalar native: i32 and f64 in, i32 out.
+  fn Count(offset: i32, weight: f64) -> i32;
+  // A record in, its fields summed.
+  fn AddPoint(point: Point) -> i32;
+  // A record in and a new one out, under a symbol and grant of its own.
+  native(name = "sketch.scale", grants = ["write"]) fn Scale(point: Point, by: f64) -> Point;
+  // A host object out.
+  fn Clone() -> ISketch;
+  // A union of unexported records, read by its arm's exact type.
+  fn Area(shape: Shape) -> f64;
+  // A class instance, read by its exact class.
+  fn Describe(item: Tagged) -> i32;
+  // A static native: no receiver.
+  static fn Version() -> i32;
+  // The receiver's own host id again: the same object.
+  fn Same() -> ISketch;
+  // A host object with a new host id each call.
+  fn Fresh() -> ISketch;
+  // How many host objects the host has been told are gone.
+  static fn Finalized() -> i32;
+  // A host object made as an interface that extends another.
+  fn Body() -> IBody;
+}
+
+// A native call in a module-level initialiser: it runs once, on first read.
+const shared: ISketch = create<ISketch>();
+
+export fn fromConstant() -> i32 {
+  return shared.Count(40, 2.0) + shared.Count(0, 0.0);      // 42 + 0, one create
+}
+
+export fn main() -> i32 {
+  let sketch: ISketch = create<ISketch>();
+  let counted = sketch.Count(40, 2.5);                       // 40 + 2 = 42
+  let scaled = sketch.Scale(new Point(1.0, 2.0), 3.0);       // (3, 6)
+  let other = sketch.Clone();
+  let added = other.AddPoint(scaled);                        // 9
+  return counted * 100 + added;                              // 4209
+}
+
+// Witnessed types: a union's arms and a subclass, none of them exported.
+export fn shapes() -> i32 {
+  let sketch: ISketch = create<ISketch>();
+  let area = sketch.Area(new Circle(1.0)) + sketch.Area(new Rect(2.0, 3.0)); // 3 + 6
+  let item = new Labelled();
+  item.tag = 7;
+  item.label = "seven";
+  let described = sketch.Describe(item);                     // 7 * 10 + 5 = 75
+  return (area as i32) * 1000 + described * 10 + ISketch.Version(); // 9751
+}
+
+// Identity: a host id handed out again is the same reference.
+export fn identity() -> i32 {
+  let a: ISketch = create<ISketch>();
+  let b = a.Same();
+  if (a == b) {
+    return 1;
+  }
+  return 0;
+}
+
+// Promotion keeps a host object as it is: the same reference.
+export fn promoted() -> i32 {
+  let a: ISketch = create<ISketch>();
+  let b = @promote<ISketch>(a);
+  if (a == b) {
+    return 1;
+  }
+  return 0;
+}
+
+// Release: host objects no reference reaches are finalised during the run.
+export fn churn() -> i32 {
+  let sketch: ISketch = create<ISketch>();
+  let mut i = 0;
+  while (i < 64) {
+    sketch.Fresh();
+    i = i + 1;
+  }
+  return ISketch.Finalized();
+}
+
+fn nativeGrant(name: string, rights: i32, spawn: bool) -> array<i32> {
+  let bytes = @string_to_bytes_utf8(name);
+  let mut length = bytes.length() + 5;
+  if (spawn) { length = length + 2; }
+  let manifest = new array<i32>(length);
+  manifest[0] = -1;
+  manifest[1] = 1;
+  manifest[2] = bytes.length();
+  manifest[3] = rights;
+  let mut i = 0;
+  while (i < bytes.length()) {
+    manifest[4 + i] = bytes[i] as i32;
+    i = i + 1;
+  }
+  if (spawn) {
+    manifest[4 + i] = 1;
+    manifest[5 + i] = 5;
+    manifest[6 + i] = 16;
+  }
+  return manifest;
+}
+
+fn childCallsANative(args: array<u8>) -> array<u8> {
+  let sketch: ISketch = create<ISketch>();
+  return [sketch.Count(40, 2.0) as u8];
+}
+
+// spec: VM-NATIVE-004(1)
+export fn nativeInChild() -> i32 {
+  let child = @isolate_spawn_granted(childCallsANative, new array<u8>(0), new array<i32>(0));
+  @isolate_join(child);
+  return 0;
+}
+
+// spec: VM-NATIVE-004(1)
+export fn grantedNativeInChild() -> i32 {
+  let child = @isolate_spawn_granted(childCallsANative, new array<u8>(0), nativeGrant("test.sketch", 1, false));
+  return @isolate_join(child)[0] as i32;
+}
+
+// spec: VM-NATIVE-004(1)
+export fn childWithoutNativeRights() -> i32 {
+  let child = @isolate_spawn_granted(childCallsANative, new array<u8>(0), nativeGrant("test.sketch", 0, false));
+  @isolate_join(child);
+  return 0;
+}
+
+// spec: VM-NATIVE-004(1)
+export fn missingNativeGrant() -> i32 {
+  let child = @isolate_spawn_granted(childCallsANative, new array<u8>(0), nativeGrant("test.missing", 1, false));
+  @isolate_join(child);
+  return 0;
+}
+
+fn widensNativeGrant(args: array<u8>) -> array<u8> {
+  let child = @isolate_spawn_granted(childCallsANative, args, nativeGrant("test.sketch", 3, false));
+  return @isolate_join(child);
+}
+
+// spec: VM-NATIVE-004(1)
+export fn widerNativeGrant() -> i32 {
+  let child = @isolate_spawn_granted(widensNativeGrant, new array<u8>(0), nativeGrant("test.sketch", 1, true));
+  @isolate_join(child);
+  return 0;
+}
+
+fn callsVersion(args: array<u8>) -> array<u8> {
+  return [ISketch.Version() as u8];
+}
+
+// spec: VM-NATIVE-004(1)
+export fn concurrentNativeChildren() -> i32 {
+  let grant = nativeGrant("test.sketch", 1, false);
+  let one = @isolate_spawn_granted(callsVersion, new array<u8>(0), grant);
+  let two = @isolate_spawn_granted(callsVersion, new array<u8>(0), grant);
+  return (@isolate_join(one)[0] as i32) + (@isolate_join(two)[0] as i32);
+}
+
+// spec: VM-NATIVE-004(1), VM-NATIVE-004(2)
+export fn twoNativeObjects() -> i32 {
+  let grant = nativeGrant("test.sketch", 1, false);
+  let one = @isolate_spawn_granted(childCallsANative, new array<u8>(0), grant);
+  let two = @isolate_spawn_granted(childCallsANative, new array<u8>(0), grant);
+  return (@isolate_join(one)[0] as i32) + (@isolate_join(two)[0] as i32);
+}
+
+fn trapsWithHostObject(args: array<u8>) -> array<u8> {
+  let sketch = create<ISketch>();
+  @assert(sketch.Count(1, 0.0) == 0);
+  return args;
+}
+
+// spec: VM-NATIVE-004(2)
+export fn childTrapsWithHostObject() -> i32 {
+  let child = @isolate_spawn_granted(trapsWithHostObject, new array<u8>(0), nativeGrant("test.sketch", 1, false));
+  @isolate_join(child);
+  return 0;
+}
+
+fn parksWithHostObject(args: array<u8>) -> array<u8> {
+  let sketch = create<ISketch>();
+  @mailbox_receive(@mailbox_create(1));
+  return [sketch.Count(1, 0.0) as u8];
+}
+
+// spec: VM-NATIVE-004(2)
+export fn cancelChildWithHostObject() -> i32 {
+  let child = @isolate_spawn_granted(parksWithHostObject, new array<u8>(0), nativeGrant("test.sketch", 1, false));
+  ISketch.Version();
+  @isolate_cancel(child);
+  return @isolate_join(child).length();
+}
+
+// spec: VM-NATIVE-004(2)
+export fn hostObjectToChild() -> i32 {
+  let sketch: ISketch = create<ISketch>();
+  let entry = fn(args: array<u8>) {
+    sketch.Count(1, 0.0);
+    return args;
+  };
+  let child = @isolate_spawn_granted(entry, new array<u8>(0), new array<i32>(0));
+  @isolate_join(child);
+  return 0;
+}
+
+// A base method on a derived receiver, widening, and is/as through bases.
+export fn inheritance() -> i32 {
+  let body = create<ISketch>().Body();
+  let shape: IShape = body;
+  let total = body.Area() + shape.Area() + body.Volume();   // 2 + 2 + 5
+  let anything: object = body;
+  if (!(anything is IShape) || !(shape is IBody)) {
+    return -1;
+  }
+  let back = shape as IBody;
+  return (total + back.Volume()) as i32;                     // 14
+}
+
+// A native whose host reports a failure: Describe wants a Labelled.
+export fn failing() -> i32 {
+  let sketch: ISketch = create<ISketch>();
+  let plain = new Tagged();
+  return sketch.Describe(plain);
+}
+
+// An entry that returns a host object: the host reads it after the run.
+export fn sketchOf() -> ISketch {
+  return create<ISketch>().Clone();
+}

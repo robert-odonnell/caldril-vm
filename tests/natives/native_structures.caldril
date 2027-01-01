@@ -1,0 +1,22 @@
+// Structures a host makes: tuples and arrays of nullable scalars.
+// The former Caldril frontend produced native_structures.rmod with --no-stdlib.
+native("test.structures") interface IStructures {
+  // Each gives its argument back, copied.
+  fn Pair(pair: [string, f64?]) -> [string, f64?];
+  fn Gaps(gaps: array<f64?>) -> array<f64?>;
+}
+
+export fn main() -> i32 {
+  let host = create<IStructures>();
+  let name: string = "half";
+  let half: f64? = 0.5;
+  let none: f64? = null;
+  let pair = host.Pair([name, half]);
+  let empty = host.Pair([name, none]);
+  let gaps = host.Gaps([half, none, half]);
+  let mut score = 0;
+  if (pair[0] == name && (pair[1] ?? 0.0) == 0.5) { score = score + 1; }
+  if (empty[0] == name && empty[1] == null) { score = score + 10; }
+  if (gaps.length() == 3 && (gaps[0] ?? 0.0) == 0.5 && gaps[1] == null && (gaps[2] ?? 0.0) == 0.5) { score = score + 100; }
+  return score;
+}

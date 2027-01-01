@@ -1,0 +1,74 @@
+using Std;
+
+// spec: INTRINSIC-007(3), INTRINSIC-CORE-009(2)
+// Std.hashOf and Std.equalsOf reach @hash_builtin and @equals_builtin, which
+// walk a record graph with their own stack and visit each record once per
+// call (`==` on a record is compiled code, charged instruction by
+// instruction, and is not used here):
+// - forty records, each holding the one before it twice, are 40 objects that
+//   a walk without memory unfolds into 2^40 paths;
+// - a chain of 100,000 records is deeper than a recursive walk's native
+//   stack, which a program could otherwise use to end the host process.
+// - two graphs of 40 levels of 1,024 records, each record holding two of the
+//   level below, picked as 2i and 2i + 1 in one graph and 3i and 3i + 1 in
+//   the other, are equal, but their roots reach up to 1024 * 1024 pairs of
+//   records per level; a walk that remembers pairs rather than classes of
+//   records taken as equal compares tens of millions of them.
+// All finish at once, and the native and WebAssembly machines print the
+// same hashes.
+record Node(left: Node?, right: Node?, depth: i32);
+record Link(value: i32, next: Link?);
+
+fn shared(depth: i32) -> Node? {
+  let mut node: Node? = null;
+  let mut i = 0;
+  while (i < depth) {
+    node = new Node(node, node, i);
+    i = i + 1;
+  }
+  return node;
+}
+
+fn woven(width: i32, depth: i32, stride: i32) -> Node? {
+  let mut below = new array<Node?>(width);
+  let mut level = 0;
+  while (level < depth) {
+    let here = new array<Node?>(width);
+    let mut i = 0;
+    while (i < width) {
+      here[i] = new Node(below[(stride * i) % width], below[(stride * i + 1) % width], level);
+      i = i + 1;
+    }
+    below = here;
+    level = level + 1;
+  }
+  return below[0];
+}
+
+fn chain(length: i32) -> Link? {
+  let mut head: Link? = null;
+  let mut i = 0;
+  while (i < length) {
+    head = new Link(i, head);
+    i = i + 1;
+  }
+  return head;
+}
+
+fn main() -> i32 {
+  let a = shared(40);
+  let b = shared(40);
+  let c: Node? = new Node(shared(39), shared(38), 39);
+  @assert(hashOf<Node?>(a) == hashOf<Node?>(b));
+  @assert(equalsOf<Node?>(a, b));
+  @assert(!equalsOf<Node?>(a, c));
+  @assert(equalsOf<Node?>(woven(1024, 40, 2), woven(1024, 40, 3)));
+  let long = chain(100000);
+  let again = chain(100000);
+  @assert(equalsOf<Link?>(long, again));
+  @assert(hashOf<Link?>(long) == hashOf<Link?>(again));
+  let dagHash = hashOf<Node?>(a);
+  let chainHash = hashOf<Link?>(long);
+  Console.println($"{dagHash} {chainHash}");
+  return 0;
+}

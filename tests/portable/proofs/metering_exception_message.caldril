@@ -1,0 +1,26 @@
+// spec: OPCODE-006(2), OPCODE-006(3), VM-TRAP-012, VM-FIBER-011
+error Refused;
+
+fn main() -> i32 {
+  let mut text = "aaaaaaaaaaaaaaaa";
+  let mut i = 0;
+  while (i < 16) {
+    text = @string_concat(text, text);
+    i = i + 1;
+  }
+  let message = text;
+  let task = @fiber_spawn(fn() -> i32 {
+    @trap_set_message(message);
+    throw Refused;
+  });
+  let mut caught = 0;
+  try {
+    @fiber_await(task);
+  } catch (Refused) {
+    while (caught < 2000) {
+      try { throw; } catch (Refused) { caught = caught + 1; }
+    }
+    @assert(@trap_message() == message);
+  }
+  return caught - 2000;
+}

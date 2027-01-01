@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { RillRuntime } from '../../src/tools/browser/caldril-runtime.js';
+
+test('base initialization order and closure state agree on native and WASM', async t => {
+    const bin = fileURLToPath(new URL('../../../../bin/', import.meta.url));
+    const exe = process.platform === 'win32' ? '.exe' : '';
+    const scratch = await mkdtemp(join(tmpdir(), 'caldril-base-capture-'));
+    t.after(() => rm(scratch, { recursive: true, force: true }));
+    const source = fileURLToPath(new URL('./constructor-capture.ts', import.meta.url));
+    const module = join(scratch, 'program.rmod');
+    const compile = () => execFileSync(join(bin, 'caldril-compile' + exe), ['compile', '--level', '4', source, '--output', module]);
+    compile();
+    const bytes = await readFile(module);
+    compile();
+    assert.deepEqual(await readFile(module), bytes, 'deterministic compilation');
+    const native = execFileSync(join(bin, 'caldril-run' + exe), [module, '--allow', 'console']);
+    const { default: create } = await import('../../../../bin/wasm/caldril-vm.js');
+    const vm = await create({ noInitialRun: true, wasmBinary: await readFile(join(bin, 'wasm/caldril-vm.wasm')) });
+    for (const dir of ['/caldril', '/caldril/std', '/run']) vm.FS.mkdir(dir);
+    const result = await new RillRuntime(vm, [], []).run(bytes, { allow: 'console' });
+    assert.equal(result.exitCode, 0, result.error);
+    assert.equal(result.error, '');
+    assert.deepEqual(native, Buffer.from('10\n11\n12\n1\n2\n3\n4\n5\n6\n7\n20\n21 22 21 20\n7 8 8\n'));
+    assert.deepEqual(Buffer.from(result.output), native);
+});

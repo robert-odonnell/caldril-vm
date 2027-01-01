@@ -1,0 +1,21 @@
+using Std;
+
+// A handle without the delegate right cannot be handed on: capturing it in a
+// spawned closure traps at the spawn and the child never exists
+// (VM-ISO-010(4), CONTRACT-DELEGATE-001(2)).
+
+fn worker(args: array<u8>) -> array<u8> {
+  return new array<u8>(1);
+}
+
+fn main() -> i32 {
+  let target = Iso.spawn(worker, new array<u8>(0));
+  let watcher = Iso.observer(target);
+  Console.println("an observer cannot be handed on");
+  let joiner = Iso.spawn(fn(args: array<u8>) {
+    return Iso.join(watcher);
+  }, new array<u8>(0));
+  Iso.join(joiner);
+  Console.println("an observer was handed on");
+  return 0;
+}

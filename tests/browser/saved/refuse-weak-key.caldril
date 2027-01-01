@@ -1,0 +1,6 @@
+using Std;
+
+fn main() -> i32 {
+  @weak_table_set(@weak_table_new(), "a string", null);
+  return 0;
+}

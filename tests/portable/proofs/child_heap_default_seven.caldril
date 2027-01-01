@@ -1,0 +1,43 @@
+using Std;
+
+// Seven children under the default heap quota, an eighth each of the
+// spawner's budget, are alive at once and all complete
+// (VM-CAP-008). Each worker hands its parent a sender
+// for a gate of its own and waits on it, so every quota is held until the
+// parent opens the gates.
+
+fn worker(parent: Cap<Mailbox>) -> array<u8> {
+  let gate = Port.create(1);
+  Port.sendWith(parent, new array<u8>(0), [Port.sender(gate)]);
+  Port.receive(gate);
+  let result = new array<u8>(1);
+  result[0] = 1 as u8;
+  return result;
+}
+
+fn main() -> i32 {
+  let parent = Port.create(8);
+  let workers = new array<Isolate>(7);
+  let gates = new array<Cap<Mailbox>>(7);
+  let mut i = 0;
+  while (i < 7) {
+    workers[i] = Iso.spawn(fn(args: array<u8>) { return worker(parent); }, new array<u8>(0));
+    gates[i] = Port.receiveMessage(parent).caps[0];
+    i = i + 1;
+  }
+  Console.println("seven default children hold their quotas at once");
+  i = 0;
+  while (i < 7) {
+    Port.send(gates[i], new array<u8>(0));
+    i = i + 1;
+  }
+  let mut total = 0;
+  i = 0;
+  while (i < 7) {
+    total = total + (Iso.join(workers[i])[0] as i32);
+    i = i + 1;
+  }
+  if (total != 7) return 1;
+  Console.println("and all seven completed");
+  return 0;
+}

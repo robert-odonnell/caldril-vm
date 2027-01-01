@@ -1,0 +1,18 @@
+using Std;
+
+// An observer holds join alone: it cannot cancel the isolate
+// (VM-ISO-010(3), (5)).
+
+fn parked(args: array<u8>) -> array<u8> {
+  let gate = Port.create(1);
+  return Port.receive(gate);
+}
+
+fn main() -> i32 {
+  let sleeper = Iso.spawn(parked, new array<u8>(0));
+  let watcher = Iso.observer(sleeper);
+  Console.println("an observer holds join alone");
+  Iso.cancel(watcher);
+  Console.println("an observer cancelled the isolate");
+  return 0;
+}

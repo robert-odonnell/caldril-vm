@@ -1,0 +1,5 @@
+using CounterApi;
+export fn main() -> i32 {
+  let counter = make();
+  return counter.read() + Defaults.count();
+}

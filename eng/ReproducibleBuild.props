@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Reproducible .NET artefacts across checkout paths.
+
+    A deterministic build still embeds the paths it was built from: the portable PDB's source document
+    names, the PDB path in each assembly's debug directory, and the paths a source generator passes to
+    #line. The same commit built in two directories then differs byte for byte (about 15 bytes per
+    assembly, the length of the path, and with it the assembly's MVID and every hash of it, such as
+    dotnet.boot.js).
+
+    caldril-system's packaged and browser builds set ContinuousIntegrationBuild, and this file then maps
+    the repository root to /_/ in everything the compiler writes. A development build does not set it,
+    so a debugger still finds the sources. This is caldril-system's eng/ReproducibleBuild.props, kept
+    here so hosting/dotnet builds on its own.
+  -->
+  <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true'">
+    <RillRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</RillRepositoryRoot>
+    <DeterministicSourcePaths>false</DeterministicSourcePaths>
+    <PathMap>$(RillRepositoryRoot)=/_/</PathMap>
+    <!-- The SDK's built-in Source Link writes the Git remote's URL into the PDB, so the same commit cloned from
+         GitHub and from a local path would differ. The commit hash in the informational version stays. -->
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+</Project>

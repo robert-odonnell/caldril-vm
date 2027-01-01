@@ -1,0 +1,8 @@
+using Std;
+fn main() -> i32 {
+  let child = Iso.spawn(fn(bytes: array<u8>) { @assert(false); return bytes; }, new array<u8>(0));
+  Iso.outcome(child);
+  Console.println("ready");
+  Console.readLine();
+  return 0;
+}

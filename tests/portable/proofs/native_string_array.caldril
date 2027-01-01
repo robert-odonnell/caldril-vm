@@ -1,0 +1,18 @@
+// C ABI fault test fixture.
+// The former Caldril frontend produced tests/natives/native_string_array.rmod with --no-stdlib.
+native("test.string-array", version = 1) interface IRequest {
+  static fn values() -> array<string>;
+}
+
+export fn main() -> i32 {
+  let values = IRequest.values();
+  if (values.length() == 3 && values.get(0) == "" && values.get(1) == "café" &&
+      values.get(2) == "01234567890123456789012345678901") {
+    return 42;
+  }
+  return 0;
+}
+
+export fn twice() -> i32 {
+  return IRequest.values().length() + IRequest.values().length();
+}

@@ -1,0 +1,17 @@
+// C0: a parked receive is owed its message. The receiver
+// parks on an empty mailbox; main sends 4,000 bytes, which wakes it, and
+// joins it. When the count reaches a limit at main's join, the receiver's
+// receive has not been replayed yet: the poll a host makes at the limit
+// delivers it and charges A + B(4000) = 258 units, so the count a limit
+// stops at includes them on every host. No Std, so that the count depends
+// on this program and the Prelude alone.
+fn main() -> i32 {
+  let mailbox = @mailbox_create(4);
+  let receiver = @fiber_spawn(fn() -> i32 {
+    let got = @mailbox_receive(mailbox);
+    return @array_length(got);
+  });
+  @fiber_yield();
+  @mailbox_send(mailbox, new array<u8>(4000));
+  return @fiber_join_i32(receiver) - 4000;
+}

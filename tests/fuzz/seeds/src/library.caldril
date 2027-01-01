@@ -1,0 +1,27 @@
+// A loader fuzzer seed (engineering/vm-loader-hardening.html): a program over the
+// standard library, so that a mutant is linked against Std's exports,
+// templates and contracts.
+using Std;
+
+record Point(x: i32, y: i32);
+
+fn main() -> i32 {
+  let list = new List<i32>();
+  let mut i = 0;
+  while (i < 6) {
+    list.add(i * i);
+    i = i + 1;
+  }
+  let ages = new Map<string, i32>();
+  ages.set("carol", 41);
+  ages.set("alice", 30);
+  let points = new List<Point>();
+  points.add(new Point(1, 2));
+  points.add(new Point(3, 4));
+  let mut sum = ages.getOr("alice", 0) + list.get(5) + points.get(1).y;
+  foreach (entry in ages) {
+    sum = sum + entry.key.length();
+  }
+  Console.println($"sum {sum}");
+  return sum % 100;
+}

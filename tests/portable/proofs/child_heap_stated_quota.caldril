@@ -1,0 +1,25 @@
+using Std;
+
+// A stated heap quota is the child's whole heap: 1 MiB holds two arrays of
+// 300,000 bytes, and 256 KiB does not, so that child traps BudgetExhausted
+// and its join reports it (VM-CAP-008).
+
+fn fill(args: array<u8>) -> array<u8> {
+  let first = new array<u8>(300000);
+  let second = new array<u8>(300000);
+  first[0] = 1 as u8;
+  second[0] = 2 as u8;
+  let result = new array<u8>(1);
+  result[0] = ((first[0] as i32) + (second[0] as i32)) as u8;
+  return result;
+}
+
+fn main() -> i32 {
+  let roomy = Iso.spawnWith(fill, new array<u8>(0), Grants.none().heapQuota(1048576));
+  if ((Iso.join(roomy)[0] as i32) != 3) return 1;
+  Console.println("a stated quota of 1 MiB holds 600,000 bytes");
+  let tight = Iso.spawnWith(fill, new array<u8>(0), Grants.none().heapQuota(262144));
+  Iso.join(tight);
+  Console.println("a stated quota of 256 KiB held 600,000 bytes");
+  return 0;
+}

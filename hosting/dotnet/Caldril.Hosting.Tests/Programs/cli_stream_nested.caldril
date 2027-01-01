@@ -1,0 +1,18 @@
+using Std;
+
+fn fail(bytes: array<u8>) -> array<u8> {
+  @assert(false);
+  return bytes;
+}
+
+fn main() -> i32 {
+  Console.println("running");
+  let bytes = new array<u8>(0);
+  Iso.outcome(Iso.spawn(fail, bytes));
+  let grants = Grants.none().grant(Service.spawn(), Rights.invoke());
+  let child = Iso.spawnWith(fn(input: array<u8>) {
+    return Iso.join(Iso.spawn(fail, input));
+  }, bytes, grants);
+  Iso.join(child);
+  return 0;
+}

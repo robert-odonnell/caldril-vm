@@ -1,0 +1,14 @@
+using Std;
+
+fn fail(bytes: array<u8>) -> array<u8> {
+  @assert(false);
+  return bytes;
+}
+
+fn main() -> i32 {
+  let child = Iso.spawn(fail, new array<u8>(0));
+  Iso.outcome(child);
+  for (let mut i = 0; i < 128; i++) Fib.yield();
+  Iso.join(child);
+  return 0;
+}

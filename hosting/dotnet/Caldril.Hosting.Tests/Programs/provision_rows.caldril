@@ -1,0 +1,10 @@
+export interface Generator { fn get() -> i32; }
+export interface Other { fn read() -> i32; }
+export token Parts : Provision<Generator>;
+export token Service : Token<Generator>;
+export token Wrong : Provision<Other>;
+export class First implements Generator { fn get() -> i32 { return 1; } }
+export class Second implements Generator { fn get() -> i32 { return 2; } }
+provide(Parts, First);
+provide(Parts, Second);
+export fn main() -> i32 { return 0; }
