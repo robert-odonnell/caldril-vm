@@ -23,6 +23,7 @@
 namespace caldril::vm {
 
 class ArrayStorage {
+  friend class MachineImage;
 public:
   ArrayStorage() = default;
 

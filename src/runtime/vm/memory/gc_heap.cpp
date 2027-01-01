@@ -927,7 +927,7 @@ bool GcMemoryManager::isMarkedWeakKey(int32_t key) const {
       objectHeap[index].generation == generation;
 }
 
-void GcMemoryManager::drainMarkStack(const LoadedProgram* program) {
+void GcMemoryManager::drainMarkStack(const LoadedProgram* program, bool snapshot) {
   std::map<int32_t, std::vector<int32_t>> waiting;
   std::vector<WeakEntries*> tables;
   const auto meterLookup = [&] {
@@ -954,7 +954,10 @@ void GcMemoryManager::drainMarkStack(const LoadedProgram* program) {
       tables.push_back(entries);
       for (const auto& [key, target] : *entries) {
         PreparationWork::debit(1);
-        if (isMarkedWeakKey(key)) {
+        // Taking a snapshot must not run a collection. A weak key may still be
+        // observed until the next guest collection, so retain that graph too.
+        if (snapshot) markValue(key, program);
+        if (snapshot || isMarkedWeakKey(key)) {
           markValue(target, program);
         } else {
           meterLookup();
@@ -965,6 +968,8 @@ void GcMemoryManager::drainMarkStack(const LoadedProgram* program) {
       markObject(index, program);
     }
   }
+
+  if (snapshot) return;
 
   // VM-VAL-003(4): surviving entries supply retirement evidence. Stage
   // removals first, so a failed mark leaves tables and their charges intact.

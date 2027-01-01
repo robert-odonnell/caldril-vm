@@ -94,6 +94,8 @@ bool ServiceCallState::end(bool preserveCompleted) {
     state_ = State::Ended;
   }
   finishVm();
+  if (deferred)
+    return true;
   if (previous == State::Pending) {
     HostRounding hostRounding;
     registration_->service().onCancel(request_);

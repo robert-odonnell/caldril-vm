@@ -19,6 +19,34 @@ constexpr uint64_t saturatingAdd(uint64_t a, uint64_t b) {
   return a + std::min(b, std::numeric_limits<uint64_t>::max() - a);
 }
 
+// Optional second meter for one host-driven slice. A normal step slice can
+// finish an instruction beyond its requested number of units. Before a
+// charge crosses a reservation, the host has to authorize the difference.
+// This is independent of guest fuel and is never part of a saved machine.
+struct WorkReservation {
+  using Refill = uint64_t (*)(void*, uint64_t);
+  uint64_t available;
+  Refill refill;
+  void* context;
+  bool refused = false;
+
+  void consume(uint64_t units) noexcept {
+    if (refused) return;
+    if (units > available) {
+      const auto needed = units - available;
+      const auto added = refill ? refill(context, needed) : 0;
+      available = saturatingAdd(available, added);
+      if (added < needed) {
+        // Metering also runs in destructors. Finish unwinding this boundary,
+        // discard the machine and never admit another instruction or effect.
+        refused = true;
+        return;
+      }
+    }
+    available -= units;
+  }
+};
+
 // spec: HOST-STEP-003(6)
 // Reservations serialize only context creation and retirement. Dispatch
 // depends solely on the local share, which has exactly one driving thread.
@@ -42,6 +70,7 @@ public:
   ExecutionShare& operator=(const ExecutionShare&) = delete;
 
   uint64_t remaining() const { return units_ - std::min(used_, units_); }
+  WorkReservation* reservation = nullptr;
 
   void debit(uint64_t units) {
     used_ = saturatingAdd(used_, units);
@@ -157,7 +186,7 @@ private:
 class Meter {
 public:
   explicit Meter(ExecutionShare* share = nullptr, const UnitAllowance* allowance = nullptr)
-      : share_(share), allowance_(allowance) {}
+      : share_(share), allowance_(allowance), reservation_(share ? share->reservation : nullptr) {}
 
   class Scope {
   public:
@@ -175,7 +204,10 @@ public:
     Meter* previous_;
   };
 
-  void debit(uint64_t units) { used_ = saturatingAdd(used_, units); }
+  void debit(uint64_t units) {
+    if (reservation_) [[unlikely]] reservation_->consume(units);
+    used_ = saturatingAdd(used_, units);
+  }
   uint64_t used() const { return used_; }
 
   static Meter* current() { return active_; }
@@ -195,7 +227,8 @@ public:
     Boundary& operator=(const Boundary&) = delete;
 
     bool canDispatch() const {
-      return !meter_ || (remaining(meter_->share_) != 0 &&
+      return !meter_ || ((!meter_->reservation_ || !meter_->reservation_->refused) &&
+                         remaining(meter_->share_) != 0 &&
                          !(meter_->allowance_ && meter_->allowance_->exhausted()));
     }
 
@@ -219,6 +252,7 @@ private:
   uint64_t used_ = 0;
   ExecutionShare* share_;
   const UnitAllowance* allowance_;
+  WorkReservation* reservation_;
 };
 
 inline void work(uint64_t units) {

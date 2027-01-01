@@ -19,6 +19,7 @@ namespace caldril::vm {
 // something from outside: a timer, a port, a host request, an isolate, a
 // cancellation. Every job runs before the next task.
 class ReadyQueue {
+  friend class MachineImage;
 public:
   // A place in the queue, counted from the head of its class.
   struct Position {

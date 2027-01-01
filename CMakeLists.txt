@@ -198,6 +198,9 @@ add_library(rill_vm STATIC
   src/runtime/vm/verifier_producers.cpp
   src/runtime/vm/vm_disasm.cpp
   src/runtime/vm/vm_exec.cpp
+  src/runtime/vm/machine_image.cpp
+  src/runtime/vm/image_fibers.cpp
+  src/runtime/vm/image_heap.cpp
   src/runtime/vm/vm_exec_helpers.cpp
   src/runtime/vm/vm_fibers.cpp
   src/runtime/vm/vm_interpreter.cpp
@@ -210,6 +213,28 @@ if(RILL_VM_BENCHMARK_NO_C0)
 endif()
 
 target_compile_features(rill_vm PUBLIC cxx_std_20)
+
+# A machine image can resume only on the build that wrote it. Hash source
+# contents, including uncommitted edits, without embedding a build folder.
+file(GLOB_RECURSE image_inputs CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+  "src/runtime/*.cpp" "src/runtime/*.h" "src/runtime/*.inc" "src/common/*.h"
+  "src/common/*.cpp" "src/host_abi/*.cpp" "src/host_abi/*.h" "include/caldril/*.h"
+  "third_party/ieee754/*.cc" "third_party/ieee754/*.h")
+set(image_manifest "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}/${CMAKE_CXX_COMPILER_ID}/${CMAKE_CXX_COMPILER_VERSION}/${CMAKE_CXX_FLAGS}")
+list(APPEND image_inputs "CMakeLists.txt")
+string(APPEND image_manifest "/${CMAKE_CXX_FLAGS_RELEASE}/${CMAKE_CXX_FLAGS_DEBUG}/${CMAKE_CXX_FLAGS_RELWITHDEBINFO}/${CMAKE_CXX_FLAGS_MINSIZEREL}/${RILL_VM_BENCHMARK_NO_C0}/${RILL_VM_PROFILE_DISPATCH}/${RILL_VM_RECORD_LIMIT}")
+foreach(source IN LISTS image_inputs)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
+  # A clean Git checkout can change line endings without changing the build.
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${source}" source_text)
+  string(REPLACE "\r\n" "\n" source_text "${source_text}")
+  string(SHA256 source_digest "${source_text}")
+  string(APPEND image_manifest "/${source}=${source_digest}")
+endforeach()
+unset(source_text)
+string(SHA256 image_build "${image_manifest}")
+set_property(SOURCE src/runtime/vm/machine_image.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  "CALDRIL_IMAGE_BUILD=\"${image_build}-$<CONFIG>\"")
 target_link_libraries(rill_vm PUBLIC rill_ieee754)
 target_include_directories(rill_vm PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/src"

@@ -27,6 +27,19 @@ public static class ServiceErrors
     public const int Unhandled = int.MaxValue;
 }
 
+/// <summary>What the provider promises if a host loses the outcome of a recorded request.</summary>
+public enum ServiceRecovery
+{
+    /// <summary>Require an operator to supply the outcome.</summary>
+    None,
+    /// <summary>Issuing this request again has no external side effects.</summary>
+    ReadOnly,
+    /// <summary>The provider deduplicates requests under a stable operation ID.</summary>
+    IdempotentById,
+    /// <summary>Look up the outcome by ID. A missing outcome requires reconciliation.</summary>
+    QueryableById,
+}
+
 /// <summary>One operation a service answers.</summary>
 /// <param name="Op">The operation number on the wire.</param>
 /// <param name="AnyOfRights">
@@ -37,7 +50,11 @@ public static class ServiceErrors
 /// Whether other fibers of the calling isolate run until the answer arrives.
 /// Otherwise the request holds the isolate's turn (VM-FIBER-013).
 /// </param>
-public readonly record struct ServiceOperationDescriptor(uint Op, uint AnyOfRights, bool Waits = false);
+public readonly record struct ServiceOperationDescriptor(uint Op, uint AnyOfRights, bool Waits = false)
+{
+    /// <summary>Defaults to manual reconciliation. A right to read alone makes no retry promise.</summary>
+    public ServiceRecovery Recovery { get; init; }
+}
 
 /// <summary>What a service promises, as the machine registers it.</summary>
 /// <remarks>

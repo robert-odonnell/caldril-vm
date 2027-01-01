@@ -11,6 +11,7 @@
 // - Support for objects, arrays, strings, and tokens
 
 #include "runtime/vm/vm_exec.h"
+#include "runtime/vm/machine_image.h"
 #include "runtime/vm/floating_point.h"
 #include "runtime/vm/natives/natives.h"
 #include "runtime/vm/vm_exec_internal.h"
@@ -407,8 +408,11 @@ struct VmSession::State {
     if (!restoreModuleInitialization(*program.initialized, config.gcAllocThreshold, entryFn,
                                      executionIsolate.get(), *fibers[0], *memory))
       return 0;
-    if (config.stepShare)
+    if (config.stepShare) {
+      if (auto* reservation = config.stepShare->reservation)
+        reservation->consume(program.initialized->units);
       config.stepShare->debit(program.initialized->units);
+    }
     return program.initialized->units;
   }
 
@@ -516,6 +520,15 @@ struct VmSession::State {
     }
   }
 
+  ImageState imageState() {
+    if (!host.deferServices || !memory || startupTrap || driveExited || !executionIsolate.valid() ||
+        !config.stepShare || !debugHandles.empty() || host.trace || executionIsolate.get().isCancelRequested())
+      throw ImageError("snapshot requires a deferred stepped machine");
+    return {program, entry, config, host, executionIsolate.get(),
+            static_cast<GcMemoryManager&>(*memory), fibers, cancelSlots, runQueue, scheduler,
+            [this] { return buildRoots(); }};
+  }
+
   RootSetView buildRoots(bool preparing = false) {
     RootSetView roots;
     roots.program = &program;
@@ -547,6 +560,47 @@ VmSession::VmSession(std::unique_ptr<State> state) : state_(std::move(state)) {}
 VmSession::VmSession(VmSession&& other) noexcept = default;
 VmSession& VmSession::operator=(VmSession&& other) noexcept = default;
 VmSession::~VmSession() = default;
+
+// Only a deferred drive can transfer a held call. There is no outstanding host
+// callback and therefore no process-local request handle to serialize or race.
+const ServiceRequest* VmSession::pendingService() const {
+  if (!state_ || !state_->host.deferServices || state_->driveExited)
+    return nullptr;
+  const ServiceRequest* found = nullptr;
+  for (const auto& f : state_->fibers.live()) {
+    if (!f || !f->serviceCall) continue;
+    const auto& call = *f->serviceCall;
+    if (found || !waitsOnService(*f) || !call.deferred || call.completed() || call.ended())
+      return nullptr;
+    found = &call.request();
+  }
+  return found;
+}
+
+bool VmSession::completeService(int32_t error, std::vector<uint8_t> bytes) {
+  if (error < 0 || !pendingService()) return false;
+  for (const auto& f : state_->fibers.live())
+    if (f && f->serviceCall)
+      return f->serviceCall->complete(error == 0 ? ServiceOutcome::Response : ServiceOutcome::ServiceError,
+                                      error, std::move(bytes));
+  return false;
+}
+
+void VmSession::saveImage(SnapshotContext& context, std::vector<uint8_t>& bytes) {
+  if (!pendingService()) throw ImageError("pause requires exactly one pending service call");
+  writeMachineImage(state_->imageState(), context, bytes);
+}
+
+void VmSession::loadImage(SnapshotContext& context, std::span<const uint8_t> bytes) {
+  auto& s = *state_;
+  auto state = s.imageState();
+  s.mayRestoreInitialization = false;
+  s.fibers = FiberTable{};
+  s.cancelSlots.clear();
+  s.runQueue = ReadyQueue{};
+  readMachineImage(state, context, bytes);
+  if (!pendingService()) throw ImageError("missing deferred service call");
+}
 
 // spec: VM-MACH-001(1), VM-MACH-001(3), VM-MACH-004(5)
 VmSession VmSession::create(const LoadedProgram& program, FuncRef entry, const VmConfig& config, const VmHost& host) try {

@@ -42,6 +42,7 @@ namespace caldril::vm {
 // 2. Sweeps through all heaps, reclaiming unmarked objects
 // 3. Maintains free lists for efficient reuse of reclaimed slots
 class GcMemoryManager final : public IMemoryManager {
+  friend class MachineImage;
 public:
   // Construct a GC heap with the given configuration
   // Initializes all heaps with a null slot at index 0
@@ -265,7 +266,7 @@ private:
   void keepThroughTurn(int32_t target);
   WeakEntries* findWeakTable(int32_t table, bool reference = false) const;
   bool isMarkedWeakKey(int32_t key) const;
-  void drainMarkStack(const LoadedProgram* program);
+  void drainMarkStack(const LoadedProgram* program, bool snapshot = false);
   void releaseWeakTable(ObjSlot& slot);
   void releaseBytePayload(ObjSlot& slot);
   void reserveByteSlots(std::size_t count);

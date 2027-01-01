@@ -79,7 +79,7 @@ public sealed class RillException : Exception
 /// <see cref="InvalidOperationException"/>. <see cref="RequestShutdown"/> may be
 /// called from any thread.
 /// </remarks>
-public sealed class RillMachine : IDisposable
+public sealed partial class RillMachine : IDisposable
 {
     private readonly List<ServiceRegistration> registrations = [];
     private readonly List<NativeRegistration> nativeRegistrations = [];

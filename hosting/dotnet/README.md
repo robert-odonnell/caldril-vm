@@ -14,6 +14,14 @@ and deferred isolates.
 `Accounting().Steps` counts work from the stepped drive and
 `Accounting().StepsCounted` is false after the blocking `Run()`.
 
+With ABI 5.4 and `machine-image`, `BeginDeferred` leaves service calls for the host to answer.
+After `Step` returns `Blocked`, read `Pending` and call `Complete`, or ask for an image with
+`RequestPause`. On success, copy and save the image. Call `ConfirmPause` once the save commits
+and dispose the machine. Call `CancelPause` only if the save definitely failed. Recreate the
+same program, bindings and limits on a fresh machine before calling `Restore` and `Complete`.
+The host decides who may resume and verifies that the stored image belongs to this wait.
+For coordination across workers, see [Caldril.Durable](https://github.com/robert-odonnell/caldril-embedding/blob/main/DURABLE.md).
+
 ```csharp
 using var machine = RillMachine.Create();          // bounded by RillBudget.Default
 machine.LoadProgram("policy.rmod", "std");

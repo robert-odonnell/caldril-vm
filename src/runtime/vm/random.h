@@ -13,6 +13,7 @@
 namespace caldril::vm {
 
 class RandomNumbers {
+  friend class MachineImage;
 public:
   explicit constexpr RandomNumbers(uint64_t seed) : seeds_(seed) {
     for (auto& word : state_)

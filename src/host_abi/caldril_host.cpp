@@ -32,6 +32,7 @@
 
 #include "runtime/vm/grants.h"
 #include "runtime/vm/intrinsic_grants.h"
+#include "runtime/vm/image_context.h"
 #include "runtime/vm/module_format.h"
 #include "runtime/vm/module_loader.h"
 #include "runtime/vm/services/world_service.h"
@@ -163,7 +164,7 @@ private:
   std::unordered_map<const vm::ServiceRequest*, std::weak_ptr<rill_request>> live_;
 };
 
-enum class Phase { Loading, Ready, Running, Debugging, Stepping, Done, Preparing, Failed };
+enum class Phase { Loading, Ready, Running, Debugging, Stepping, Frozen, Paused, Done, Preparing, Failed };
 
 }  // namespace
 
@@ -229,6 +230,12 @@ struct rill_machine {
   bool exhaustionReported = false;
   bool driveResultCollected = false;
   uint64_t stepsTaken = 0;
+  bool deferred = false;
+  bool lastBlocked = false;
+  bool lastIdle = false;
+  uint64_t stepLimit = 0;
+  uint64_t requestId = 1;
+  std::vector<uint8_t> snapshot;
 
   // Where this machine's isolates run. Null until a drive starts, which is
   // what decides the default: a thread each under run, machine-driven under
@@ -530,7 +537,7 @@ int rill_has_feature(const char* name) {
          feature == "trap-details" || feature == "trap-stream" || feature == "load-details" ||
          feature == "module-origins" || feature == "native-isolates" || feature == "provisions" ||
          feature == "service-waits" || feature == "random-seed" || feature == "debug-task-object" ||
-         feature == "function-origin" ? 1 : 0;
+         feature == "function-origin" || feature == "machine-image" ? 1 : 0;
 }
 
 rill_status rill_machine_create(const rill_machine_options* options, rill_machine** out) {
@@ -1689,7 +1696,7 @@ rill_status rill_machine_set_contexts_with_step_shares(
 }
 
 static rill_status beginMachine(rill_machine* machine, std::optional<uint64_t> total,
-                                uint64_t rootShare = 0) {
+                                uint64_t rootShare = 0, bool deferred = false) {
   if (!machine)
     return RILL_E_INVALID_ARGUMENT;
   if (machine->phase != Phase::Ready)
@@ -1703,6 +1710,11 @@ static rill_status beginMachine(rill_machine* machine, std::optional<uint64_t> t
       return RILL_E_STATE;
     // The host drives, so an isolate it did not itself place belongs to the
     // machine's own drive rather than to a thread.
+    if (deferred && (machine->contexts || machine->trace || !machine->natives->grants.empty() ||
+                     machine->grants[static_cast<size_t>(vm::ServiceKind::Spawn)])) {
+      machine->diagnostic = "deferred service mode requires one isolate without native grants, tracing or external contexts";
+      return RILL_E_STATE;
+    }
     auto config = runConfig(*machine);
     if (total)
       config.stepShare = vm::metering::ExecutionShare::root(*total, rootShare);
@@ -1710,6 +1722,9 @@ static rill_status beginMachine(rill_machine* machine, std::optional<uint64_t> t
       config.contexts = vm::makeMachineDrivenExecutionContexts();
 
     vm::VmHost host;
+    host.deferServices = deferred;
+    machine->deferred = deferred;
+    machine->stepLimit = total.value_or(0);
     host.services = machine->services;
     host.natives = machine->natives;
     host.nativeMachine = machine;
@@ -1745,6 +1760,123 @@ rill_status rill_machine_begin_with_step_shares(
   return beginMachine(machine, total, root_share);
 }
 
+const char* rill_machine_image_build(void) { return vm::machineImageBuild(); }
+
+// spec: CONTRACT-HOST-016(1)
+rill_status rill_machine_begin_deferred(rill_machine* machine, uint64_t limit) {
+  return beginMachine(machine, limit, limit, true);
+}
+
+static rill_status imageFailure(rill_machine& machine, const char* reason) {
+  machine.diagnostic = reason;
+  return RILL_E_STATE;
+}
+
+// spec: CONTRACT-HOST-016(1)
+rill_status rill_machine_pending(rill_machine* machine, rill_pending_call* out) {
+  if (!machine || !out || out->struct_size != sizeof(rill_pending_call))
+    return RILL_E_INVALID_ARGUMENT;
+  return guarded([&] {
+    if ((machine->phase != Phase::Stepping && machine->phase != Phase::Frozen) ||
+        !machine->lastBlocked || !machine->deferred)
+      return imageFailure(*machine, "expected a blocked deferred machine");
+    const auto* request = machine->session->pendingService();
+    if (!request)
+      return imageFailure(*machine, "expected exactly one pending service request");
+    const auto reg = machine->services->find(request->service);
+    const auto* op = reg ? reg->contract().find(request->op) : nullptr;
+    if (!op) return imageFailure(*machine, "unknown service operation");
+    *out = {sizeof(rill_pending_call), static_cast<uint32_t>(request->service),
+            machine->requestId, reg->contract().id(), reg->contract().version(),
+            request->op, op->waits ? 1u : 0u, request->bytes.data(), request->bytes.size()};
+    return RILL_OK;
+  });
+}
+
+// spec: CONTRACT-HOST-016(1)
+rill_status rill_machine_complete(rill_machine* machine, uint64_t id, int32_t error,
+                                  const uint8_t* data, size_t length) {
+  if (!machine || (length && (!data || error)) || error < 0 || length > INT32_MAX)
+    return RILL_E_INVALID_ARGUMENT;
+  if (machine->phase != Phase::Stepping || !machine->deferred) return RILL_E_STATE;
+  if (!machine->lastBlocked || id != machine->requestId || id == UINT64_MAX) return RILL_E_ENDED;
+  return guarded([&] {
+    std::vector<uint8_t> response;
+    if (length) response.assign(data, data + length);
+    if (!machine->session->completeService(error, std::move(response))) return RILL_E_ENDED;
+    ++machine->requestId;
+    machine->lastBlocked = false;
+    return RILL_OK;
+  });
+}
+
+// spec: CONTRACT-HOST-016(2)
+rill_status rill_machine_request_pause(rill_machine* machine, size_t max_bytes,
+                                       const uint8_t** data, size_t* length) {
+  if (!machine || !data || !length) return RILL_E_INVALID_ARGUMENT;
+  *data = nullptr;
+  *length = 0;
+  return guarded([&] {
+    if (machine->phase == Phase::Stepping && machine->lastIdle)
+      return imageFailure(*machine, "an idle machine or live timer cannot be paused");
+    if (machine->phase != Phase::Stepping || !machine->deferred || !machine->lastBlocked)
+      return imageFailure(*machine, "pause requires a blocked step in deferred mode");
+    try {
+      vm::SnapshotContext context{machine->data().moduleByteDigests, machine->stepLimit,
+                                  machine->stepsTaken, machine->requestId, max_bytes};
+      machine->session->saveImage(context, machine->snapshot);
+    } catch (const vm::ImageError& e) {
+      return imageFailure(*machine, e.what());
+    }
+    machine->phase = Phase::Frozen;
+    *data = machine->snapshot.data();
+    *length = machine->snapshot.size();
+    return RILL_OK;
+  });
+}
+
+// spec: CONTRACT-HOST-016(5)
+rill_status rill_machine_confirm_pause(rill_machine* machine) {
+  if (!machine) return RILL_E_INVALID_ARGUMENT;
+  if (machine->phase != Phase::Frozen) return RILL_E_STATE;
+  machine->phase = Phase::Paused;
+  std::vector<uint8_t>().swap(machine->snapshot);
+  return RILL_OK;
+}
+
+// spec: CONTRACT-HOST-016(5)
+rill_status rill_machine_cancel_pause(rill_machine* machine) {
+  if (!machine) return RILL_E_INVALID_ARGUMENT;
+  if (machine->phase != Phase::Frozen) return RILL_E_STATE;
+  machine->phase = Phase::Stepping;
+  std::vector<uint8_t>().swap(machine->snapshot);
+  return RILL_OK;
+}
+
+// spec: CONTRACT-HOST-016(3)
+rill_status rill_machine_restore(rill_machine* machine, uint64_t limit,
+                                 const uint8_t* data, size_t length) {
+  if (!machine || !data || !length) return RILL_E_INVALID_ARGUMENT;
+  const auto ready = beginMachine(machine, limit, limit, true);
+  if (ready != RILL_OK) return ready;
+  machine->phase = Phase::Failed;
+  return guarded([&] {
+    try {
+      vm::SnapshotContext context{machine->data().moduleByteDigests, limit, 0, 0, length};
+      machine->session->loadImage(context, {data, length});
+      machine->stepsTaken = context.steps;
+      machine->requestId = context.requestId;
+      machine->lastBlocked = true;
+      machine->phase = Phase::Stepping;
+      return RILL_OK;
+    } catch (const vm::ImageError& e) {
+      return imageFailure(*machine, e.what());
+    } catch (const std::exception& e) {
+      return imageFailure(*machine, e.what());
+    }
+  });
+}
+
 // spec: HOST-STEP-001(2), HOST-STEP-001(4), HOST-STEP-004(1), HOST-STEP-004(2)
 static rill_status driveMachine(rill_machine* machine, std::optional<uint64_t> budget,
                                 rill_drive_result* out) {
@@ -1760,6 +1892,8 @@ static rill_status driveMachine(rill_machine* machine, std::optional<uint64_t> b
     *out = rill_drive_result{};
     out->struct_size = size;
     out->steps_used = report.stepsUsed;
+    machine->lastIdle = report.state == vm::VmDriveState::Idle;
+    machine->lastBlocked = budget.has_value() && report.state == vm::VmDriveState::Blocked;
     machine->stepsTaken = vm::metering::saturatingAdd(machine->stepsTaken, report.stepsUsed);
     out->deadline_ms = report.deadlineMs;
     out->isolates_driven = static_cast<uint64_t>(report.isolatesDriven);
@@ -1790,6 +1924,21 @@ static rill_status driveMachine(rill_machine* machine, std::optional<uint64_t> b
     }
     return RILL_OK;
   });
+}
+
+// spec: CONTRACT-HOST-016(4)
+rill_status rill_machine_step_reserved(rill_machine* machine, uint64_t slice, uint64_t reserved,
+                                        rill_work_refill refill, void* context, rill_drive_result* out) {
+  if (!machine || !slice || slice > reserved) return RILL_E_INVALID_ARGUMENT;
+  const auto& share = machine->config.stepShare;
+  if (!machine->deferred || !share || share->reservation) return RILL_E_STATE;
+  vm::metering::WorkReservation work{reserved, refill, context};
+  share->reservation = &work;
+  const auto status = driveMachine(machine, slice, out);
+  share->reservation = nullptr;
+  if (!work.refused) return status;
+  machine->phase = Phase::Failed;
+  return guarded([&] { return imageFailure(*machine, "host work reservation exhausted"); });
 }
 
 rill_status rill_machine_step(rill_machine* machine, uint64_t budget, rill_drive_result* out) {

@@ -73,6 +73,19 @@ public static class RillRuntime
         compatibleAbi = true;
     }
 
+    /// <summary>The native build required by a saved machine or a repeatable start.</summary>
+    public static string MachineImageBuild
+    {
+        get
+        {
+            EnsureCompatible();
+            if (NativeMethods.rill_has_feature("machine-image") == 0)
+                throw new NotSupportedException("Machine images require Caldril Host ABI 5.4 or later.");
+            return Marshal.PtrToStringUTF8(NativeMethods.rill_machine_image_build())
+                ?? throw new RillException("The VM did not supply a machine image build.");
+        }
+    }
+
     internal static bool SupportsTrapDetails =>
         IsCompatible(AbiVersion) && NativeMethods.rill_has_feature("trap-details") != 0;
 

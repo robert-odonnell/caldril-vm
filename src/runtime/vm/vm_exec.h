@@ -13,6 +13,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +29,8 @@
 namespace caldril::vm {
 
 class ServiceDirectory;
+struct ServiceRequest;
+struct SnapshotContext;
 struct NativeDirectory;
 struct NativeCallSequence;
 struct NativeInstance;
@@ -147,6 +150,7 @@ struct VmHost {
   // Child authority is separate from the root grants in the directory.
   ChildNativeGrants nativeGrants;
   std::shared_ptr<const NativeInstances> nativeInstances;
+  bool deferServices = false;
 };
 
 // VmSlotKind: which of a stopped frame's two slot files a read names.
@@ -260,6 +264,11 @@ public:
   VmSession(VmSession&&) noexcept;
   VmSession& operator=(VmSession&&) noexcept;
   ~VmSession();
+
+  const ServiceRequest* pendingService() const;
+  bool completeService(int32_t error, std::vector<uint8_t> bytes);
+  void saveImage(SnapshotContext& context, std::vector<uint8_t>& image);
+  void loadImage(SnapshotContext& context, std::span<const uint8_t> image);
 
   // Create a new session for the given entry function.
   static VmSession create(const LoadedProgram& program, FuncRef entry,

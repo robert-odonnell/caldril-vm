@@ -172,6 +172,11 @@ protected:
     state->budgetCharged = true;
     c.fiber.serviceCall = state;
     c.fiber.serviceDeadline = deadline;
+    // The stepped host journals a request only after the scheduler parks its caller.
+    if (v.host.deferServices) {
+      state->deferred = true;
+      return resume(holds);
+    }
     try {
       metering::Meter::Scope hostWork(nullptr);
       HostRounding hostRounding;

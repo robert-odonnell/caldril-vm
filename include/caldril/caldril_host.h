@@ -78,8 +78,9 @@ extern "C" {
  * the verbs after it are new.
  * 5.1: rill_machine_seed_random (feature "random-seed").
  * 5.2: rill_debug_task_object (feature "debug-task-object").
- * 5.3: rill_function_module_name (feature "function-origin"). */
-#define RILL_ABI_VERSION_MINOR 3u
+ * 5.3: rill_function_module_name (feature "function-origin").
+ * 5.4: deferred requests and pause/restore (feature "machine-image"). */
+#define RILL_ABI_VERSION_MINOR 4u
 #define RILL_ABI_VERSION ((RILL_ABI_VERSION_MAJOR << 16) | RILL_ABI_VERSION_MINOR)
 
 typedef enum rill_status {
@@ -149,6 +150,7 @@ RILL_HOST_API uint32_t rill_abi_version(void);
  * "random-seed" (rill_machine_seed_random),
  * "debug-task-object" (rill_debug_task_object),
  * "function-origin" (rill_function_module_name),
+ * "machine-image" (deferred service calls, reserved steps and pause/restore),
  * "native-string-array" (rill_native_return_string_array in caldril_native.h). */
 RILL_HOST_API int rill_has_feature(const char* name);
 
@@ -668,6 +670,53 @@ RILL_HOST_API rill_status rill_machine_begin_with_step_limit(rill_machine* machi
  * remaining units are available to independent contexts. */
 RILL_HOST_API rill_status rill_machine_begin_with_step_shares(
     rill_machine* machine, uint64_t total, uint64_t root_share);
+
+/* ABI 5.4, feature "machine-image". Opt in before the first step. Service
+ * requests park without calling on_request. The host handles them after a
+ * blocked step. Supply one isolate, no native grants or external contexts.
+ * There must be exactly one request and no other wake source to pause. */
+typedef struct rill_pending_call {
+  uint32_t struct_size;
+  uint32_t service;
+  uint64_t id;
+  uint32_t contract;
+  uint32_t version;
+  uint32_t operation;
+  uint32_t waits;
+  const uint8_t* data; /* borrowed until completion or destruction */
+  size_t length;
+} rill_pending_call;
+
+/* Process-lifetime build identifier. Pin generation-zero replay to this value too. */
+RILL_HOST_API const char* rill_machine_image_build(void);
+RILL_HOST_API rill_status rill_machine_begin_deferred(rill_machine* machine, uint64_t limit);
+/* Step a deferred machine against a host reservation. Use 0 < slice <= reserved.
+ * A boundary can cost more than the slice. Before accepting a debit above the
+ * reservation, call refill on this thread for at least the additional units.
+ * The callback must not throw or re-enter this machine. Returning less than
+ * needed (or a null callback) refuses the debit. Return RILL_E_STATE and
+ * discard the execution on refusal. No service request is dispatched. */
+typedef uint64_t (*rill_work_refill)(void* context, uint64_t needed);
+RILL_HOST_API rill_status rill_machine_step_reserved(rill_machine* machine, uint64_t slice, uint64_t reserved,
+                                                      rill_work_refill refill, void* context,
+                                                      rill_drive_result* out);
+RILL_HOST_API rill_status rill_machine_pending(rill_machine* machine, rill_pending_call* out);
+/* error is zero for response bytes, positive for a service error without bytes. */
+RILL_HOST_API rill_status rill_machine_complete(rill_machine* machine, uint64_t id, int32_t error,
+                                               const uint8_t* data, size_t length);
+/* Only after a blocked step. Success freezes the machine. Copy the bytes
+ * before confirm, cancel or destruction. Failure leaves it usable and
+ * rill_machine_diagnostic gives the reason. max_bytes is at most 512 MiB. */
+RILL_HOST_API rill_status rill_machine_request_pause(rill_machine* machine, size_t max_bytes,
+                                                    const uint8_t** data, size_t* length);
+/* Confirm after durable publication, then destroy. Cancel only when the
+ * snapshot cannot be published. Neither operation dispatches the request. */
+RILL_HOST_API rill_status rill_machine_confirm_pause(rill_machine* machine);
+RILL_HOST_API rill_status rill_machine_cancel_pause(rill_machine* machine);
+/* Use a new, identically configured machine and a trusted snapshot. This
+ * leaves the machine blocked on the original call. Destroy on failure. */
+RILL_HOST_API rill_status rill_machine_restore(rill_machine* machine, uint64_t limit,
+                                              const uint8_t* data, size_t length);
 
 /* Advance by `budget` units (ABI 2.4), shared between the root
  * and every deferred isolate. Dispatch costs one unit plus actual work

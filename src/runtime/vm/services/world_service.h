@@ -159,6 +159,8 @@ public:
 
   // Whether the requester's in-flight budget is charged for this call.
   bool budgetCharged = false;
+  // Deferred requests have no outstanding provider callback to cancel.
+  bool deferred = false;
 
 private:
   enum class State : uint8_t { Pending, Completed, Ended };

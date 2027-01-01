@@ -19,6 +19,7 @@
 namespace caldril::vm {
 
 class Budget {
+  friend class MachineImage;
 public:
   Budget(std::shared_ptr<Budget> parent, BudgetLimits limits);
 

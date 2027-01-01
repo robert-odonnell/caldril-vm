@@ -548,7 +548,7 @@ static void selftest(void) {
   CHECK(rill_has_feature("debug") == 1);
   CHECK(rill_has_feature("step") == 1);
   CHECK(rill_has_feature("step-poll") == 1);
-  CHECK(rill_abi_version() == 0x00050003u);
+  CHECK(rill_abi_version() == 0x00050004u);
   CHECK(rill_has_feature("module-origins") == 1);
   CHECK(rill_has_feature("load-details") == 1);
   CHECK(rill_has_feature("trap-stream") == 1);
@@ -557,6 +557,8 @@ static void selftest(void) {
   CHECK(rill_has_feature("debug-task-object") == 1);
   // spec: CONTRACT-HOST-006(5)
   CHECK(rill_has_feature("function-origin") == 1);
+  CHECK(rill_has_feature("machine-image") == 1);
+  CHECK(rill_machine_image_build() && strlen(rill_machine_image_build()) >= 64);
   CHECK(rill_native_call_isolate(0) == 0);
   CHECK(rill_native_call_instance(0) == NULL);
   CHECK(rill_has_feature("trap-details") == 1);

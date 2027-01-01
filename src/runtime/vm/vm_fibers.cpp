@@ -415,6 +415,27 @@ struct FiberSchedulerState::Impl {
   bool settleOwedAtExit = false;
 };
 
+bool FiberSchedulerState::save(Saved& out) const {
+  const auto& s = *implementation;
+  if (s.mainCancelled || s.terminal || s.cancellationFailure || s.cleanedUp)
+    return false;
+  out = {s.mainFinished, s.mainResult, s.mainResultCell, s.faults};
+  return true;
+}
+
+void FiberSchedulerState::restore(Saved saved, const FiberTable& fibers, int32_t holder) {
+  auto s = std::make_unique<Impl>();
+  s->mainFinished = saved.mainFinished;
+  s->mainResult = saved.mainResult;
+  s->mainResultCell = saved.mainResultCell;
+  s->faults = std::move(saved.faults);
+  s->holder = holder;
+  s->index.admit(fibers);
+  if (holder >= 0)
+    s->index.serviceWaiters.erase(holder);
+  implementation = std::move(s);
+}
+
 FiberSchedulerState::FiberSchedulerState()
     : implementation(std::make_unique<Impl>()) {}
 

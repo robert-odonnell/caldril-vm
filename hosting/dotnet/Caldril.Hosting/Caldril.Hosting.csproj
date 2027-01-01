@@ -19,7 +19,7 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>Caldril.Hosting</PackageId>
-    <VersionPrefix>5.3.0</VersionPrefix>
+    <VersionPrefix>5.4.0</VersionPrefix>
     <Authors>Caldril</Authors>
     <Description>Embeds the Caldril machine in a .NET process through the Caldril Host ABI: the stepped drive with a hard stop, budgets, host natives, world services, the typed result and accounting.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>

@@ -268,6 +268,7 @@ struct Fiber {
 // spec: VM-FIBER-012(4). Tickets never repeat. The ordered table
 // keeps debugger and cancellation order without retaining empty slots.
 class FiberTable {
+  friend class MachineImage;
   std::map<std::size_t, std::unique_ptr<Fiber>> workers;
   std::size_t issued = 0;
   std::size_t compactAt = 64;
@@ -361,6 +362,14 @@ class FiberSchedulerState {
 public:
   struct Impl;
 
+  struct Saved {
+    bool mainFinished = false;
+    int32_t mainResult = 0;
+    VmCell mainResultCell = 0;
+    std::vector<int32_t> faults;
+  };
+  bool save(Saved& out) const;
+  void restore(Saved saved, const FiberTable& fibers, int32_t holder);
   FiberSchedulerState();
   ~FiberSchedulerState();
   FiberSchedulerState(FiberSchedulerState&&) noexcept;
